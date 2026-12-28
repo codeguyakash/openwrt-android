@@ -95,9 +95,7 @@ Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) before
 
 If this app saves you time or helps protect your home network, consider sponsoring its development:
 
-**[Sponsor on GitHub](https://github.com/sponsors/codeguyakash)**
-
-<iframe src="https://github.com/sponsors/codeguyakash/button" title="Sponsor codeguyakash" height="32" width="114" style="border: 0; border-radius: 6px;"></iframe>
+[![Sponsor on GitHub](https://img.shields.io/badge/Sponsor-%E2%9D%A4-ea4aaa?style=for-the-badge&logo=githubsponsors)](https://github.com/sponsors/codeguyakash)
 
 ## Attribution
 
