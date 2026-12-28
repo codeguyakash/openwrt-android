@@ -181,8 +181,8 @@ fun AboutScreen(
                     AboutLinkRow(
                         icon = Icons.Rounded.PrivacyTip,
                         title = "Privacy Policy",
-                        subtitle = "100% local LAN • Zero analytics (View PRIVACY.md)",
-                        onClick = { openUrl(context, "https://github.com/codeguyakash/openwrt-android/blob/main/PRIVACY.md") }
+                        subtitle = "100% local LAN • Zero analytics (View Policy)",
+                        onClick = { openUrl(context, "https://codeguyakash.github.io/openwrt-android/") }
                     )
                     HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                     AboutLinkRow(

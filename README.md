@@ -9,6 +9,16 @@
 
 An open-source Material 3 Android companion app for managing **OpenWrt** routers over your local LAN — featuring **WireGuard VPN + Kill Switch**, **Adblock**, **Wi-Fi (2.4 GHz & 5 GHz)**, **DNS & Connected Clients**, and **System Stats & Logs**.
 
+## Screenshots
+
+<p align="center">
+  <img src="assets/screenshot-home.png" alt="Home & VPN" width="18%" />
+  <img src="assets/screenshot-wifi.png" alt="Wi-Fi & Channel Scan" width="18%" />
+  <img src="assets/screenshot-network.png" alt="Network & Diagnostics" width="18%" />
+  <img src="assets/screenshot-system.png" alt="System & Logs" width="18%" />
+  <img src="assets/screenshot-about.png" alt="About & Privacy" width="18%" />
+</p>
+
 ## Features
 
 - **Home & Protection**
@@ -32,6 +42,27 @@ Android App (Jetpack Compose + Material 3)
    ├── POST /ubus (session.login -> ubus_rpc_session)
    └── GET  /cgi-bin/router-api (validated via ubus session)
           └── OpenWrt 25.12 (uci, ubus, firewall4, pbr, adblock, dnsmasq)
+```
+
+### Router VPN, DNS & Kill Switch Flow
+
+```mermaid
+flowchart TD
+    Clients["LAN / Wi-Fi Clients (192.168.10.0/24)"] -->|"IPv4 Traffic"| PBR["Policy Routing (pbr)"]
+    Clients -->|"DNS Port 53 (TCP/UDP)"| DNAT["Intercept-DNS (fw4 DNAT)"]
+    Clients -->|"IPv6 Traffic"| IPv6Block["Blocked (wan6 + RA/DHCPv6 disabled)"]
+
+    DNAT --> Dnsmasq["dnsmasq (noresolv=1, filter_aaaa=1)"]
+    Dnsmasq -->|"10.2.0.1/32 route"| Proton["WireGuard Interface (proton0: 10.2.0.2/32)"]
+    Dnsmasq -.->|"Port 53 blocked on wan"| BlockDNS["Block-WAN-DNS (REJECT)"]
+
+    PBR -->|"192.168.10.0/24 -> pbr_proton0"| FWCheck{"Is proton0 UP?"}
+    FWCheck -->|"Yes (lan -> vpn)"| Proton
+    FWCheck -->|"No (Kill Switch: no lan -> wan)"| Drop["Traffic DROPPED (No ISP Fallback)"]
+
+    Proton -->|"Encrypted UDP:51820"| WAN["WAN Interface"]
+    WAN -->|"Host Route"| Endpoint["WireGuard VPN Endpoint"]
+    Endpoint --> Internet["Internet"]
 ```
 
 ## Router Setup (Prerequisites)
@@ -85,7 +116,7 @@ For signed release APKs in GitHub Actions, add these repository secrets:
 
 - Authenticates using OpenWrt's native `ubus` `session.login` RPC; every `/cgi-bin/router-api` request validates the session token via `ubus call session get`.
 - Intended for **local LAN use only** (WAN access to router HTTP is rejected by default OpenWrt firewall rules).
-- See [PRIVACY.md](PRIVACY.md) for the Privacy Policy and [SECURITY.md](SECURITY.md) for reporting vulnerabilities.
+- See the [Privacy Policy](https://codeguyakash.github.io/openwrt-android/) ([PRIVACY.md](PRIVACY.md)) and [SECURITY.md](SECURITY.md) for reporting vulnerabilities.
 
 ## Contributing
 

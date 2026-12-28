@@ -1,0 +1,16 @@
+flowchart TD
+    Clients["LAN / Wi-Fi Clients (192.168.10.0/24)"] -->|"IPv4 Traffic"| PBR["Policy Routing (pbr)"]
+    Clients -->|"DNS Port 53 (TCP/UDP)"| DNAT["Intercept-DNS (fw4 DNAT)"]
+    Clients -->|"IPv6 Traffic"| IPv6Block["Blocked (wan6 + RA/DHCPv6 disabled)"]
+
+    DNAT --> Dnsmasq["dnsmasq (noresolv=1, filter_aaaa=1)"]
+    Dnsmasq -->|"10.2.0.1/32 route"| Proton["WireGuard Interface (proton0: 10.2.0.2/32)"]
+    Dnsmasq -.->|"Port 53 blocked on wan"| BlockDNS["Block-WAN-DNS (REJECT)"]
+
+    PBR -->|"192.168.10.0/24 -> pbr_proton0"| FWCheck{"Is proton0 UP?"}
+    FWCheck -->|"Yes (lan -> vpn)"| Proton
+    FWCheck -->|"No (Kill Switch: no lan -> wan)"| Drop["Traffic DROPPED (No ISP Fallback)"]
+
+    Proton -->|"Encrypted UDP:51820"| WAN["WAN Interface (192.168.1.33 -> 192.168.1.1)"]
+    WAN -->|"Host Route: 103.216.221.75/32"| Endpoint["Proton VPN SG (103.216.221.75)"]
+    Endpoint --> Internet["Internet"]
