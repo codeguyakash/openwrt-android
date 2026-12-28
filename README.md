@@ -60,6 +60,23 @@ export ANDROID_KEY_PASSWORD=your_key_password
 ./gradlew assembleRelease
 ```
 
+## Releases & Changelog
+
+All notable changes are tracked in [CHANGELOG.md](CHANGELOG.md).
+
+Pushing a version tag (`v*`) triggers [`.github/workflows/release.yml`](.github/workflows/release.yml), which runs unit tests, builds release & debug APKs, attaches `router-api.cgi`, and publishes a GitHub Release.
+
+To bump version, update `CHANGELOG.md`, tag, and push automatically:
+```sh
+./scripts/release.sh 2.2.0 "Short release summary"
+```
+
+For signed release APKs in GitHub Actions, add these repository secrets:
+- `ANDROID_KEYSTORE_BASE64` (`base64 -i your-keystore.jks | pbcopy`)
+- `ANDROID_KEYSTORE_PASSWORD`
+- `ANDROID_KEY_ALIAS`
+- `ANDROID_KEY_PASSWORD`
+
 ## Security
 
 - Authenticates using OpenWrt's native `ubus` `session.login` RPC; every `/cgi-bin/router-api` request validates the session token via `ubus call session get`.
