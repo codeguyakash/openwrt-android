@@ -11,7 +11,7 @@ android {
     applicationId = "com.codeguyakash.openwrtvpn"
     minSdk = 24
     targetSdk = 37
-    versionCode = 4
+    versionCode = 5
     versionName = "2.2.0"
   }
 
