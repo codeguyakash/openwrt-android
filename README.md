@@ -85,7 +85,7 @@ For signed release APKs in GitHub Actions, add these repository secrets:
 
 - Authenticates using OpenWrt's native `ubus` `session.login` RPC; every `/cgi-bin/router-api` request validates the session token via `ubus call session get`.
 - Intended for **local LAN use only** (WAN access to router HTTP is rejected by default OpenWrt firewall rules).
-- See [SECURITY.md](SECURITY.md) for reporting vulnerabilities.
+- See [PRIVACY.md](PRIVACY.md) for the Privacy Policy and [SECURITY.md](SECURITY.md) for reporting vulnerabilities.
 
 ## Contributing
 

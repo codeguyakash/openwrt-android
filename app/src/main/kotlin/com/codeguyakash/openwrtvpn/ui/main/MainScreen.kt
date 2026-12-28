@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.GppBad
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Public
@@ -103,6 +104,7 @@ import com.codeguyakash.openwrtvpn.data.RouterDashboard
 import com.codeguyakash.openwrtvpn.data.RouterInterface
 import com.codeguyakash.openwrtvpn.data.WifiRadio
 import com.codeguyakash.openwrtvpn.data.WifiScanItem
+import com.codeguyakash.openwrtvpn.ui.about.AboutScreen
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -117,6 +119,15 @@ fun MainScreen(
     val scope = rememberCoroutineScope()
     var showVpnOffDialog by remember { mutableStateOf(false) }
     var showRebootDialog by remember { mutableStateOf(false) }
+    var showAbout by remember { mutableStateOf(false) }
+
+    if (showAbout) {
+        AboutScreen(
+            onBack = { showAbout = false },
+            modifier = modifier
+        )
+        return
+    }
 
     LaunchedEffect(state.snackbarMessage) {
         val msg = state.snackbarMessage ?: return@LaunchedEffect
@@ -189,6 +200,9 @@ fun MainScreen(
                         ) {
                             Icon(Icons.Rounded.Refresh, contentDescription = "Refresh")
                         }
+                    }
+                    IconButton(onClick = { showAbout = true }) {
+                        Icon(Icons.Rounded.Info, contentDescription = "About")
                     }
                 }
             )
@@ -309,7 +323,8 @@ fun MainScreen(
                             onRestartService = viewModel::restartService,
                             onSearchPackages = viewModel::searchPackages,
                             onRebootClick = { showRebootDialog = true },
-                            onDisconnect = viewModel::disconnect
+                            onDisconnect = viewModel::disconnect,
+                            onOpenAbout = { showAbout = true }
                         )
                     }
                 }
@@ -969,7 +984,8 @@ private fun SystemTab(
     onRestartService: (String) -> Unit,
     onSearchPackages: (String) -> Unit,
     onRebootClick: () -> Unit,
-    onDisconnect: () -> Unit
+    onDisconnect: () -> Unit,
+    onOpenAbout: () -> Unit
 ) {
     val context = LocalContext.current
 
@@ -1010,6 +1026,15 @@ private fun SystemTab(
                 modifier = Modifier.fillMaxWidth().height(48.dp)
             ) {
                 Text("Sign Out / Change Router")
+            }
+            OutlinedButton(
+                onClick = onOpenAbout,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().height(48.dp)
+            ) {
+                Icon(Icons.Rounded.Info, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("About App, Privacy & Support")
             }
             OutlinedButton(
                 onClick = {
