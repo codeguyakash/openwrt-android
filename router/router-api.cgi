@@ -51,10 +51,16 @@ build_dashboard_json() {
 
   HOSTNAME="$(printf '%s' "$SYS_BOARD" | jsonfilter -e '@.hostname' 2>/dev/null || echo 'OpenWrt')"
   MODEL="$(printf '%s' "$SYS_BOARD" | jsonfilter -e '@.model' 2>/dev/null || echo 'Router')"
+  ARCH="$(printf '%s' "$SYS_BOARD" | jsonfilter -e '@.system' 2>/dev/null || echo '')"
+  TARGET="$(printf '%s' "$SYS_BOARD" | jsonfilter -e '@.release.target' 2>/dev/null || echo '')"
+  KERNEL="$(printf '%s' "$SYS_BOARD" | jsonfilter -e '@.kernel' 2>/dev/null || echo '')"
   OS_VER="$(printf '%s' "$SYS_BOARD" | jsonfilter -e '@.release.version' 2>/dev/null || echo '')"
+  REVISION="$(printf '%s' "$SYS_BOARD" | jsonfilter -e '@.release.revision' 2>/dev/null || echo '')"
   UPTIME="$(printf '%s' "$SYS_INFO" | jsonfilter -e '@.uptime' 2>/dev/null || echo '0')"
   LOAD_1M="$(printf '%s' "$SYS_INFO" | jsonfilter -e '@.load[0]' 2>/dev/null || echo '0')"
   LOAD_5M="$(printf '%s' "$SYS_INFO" | jsonfilter -e '@.load[1]' 2>/dev/null || echo '0')"
+  LOAD_15M="$(printf '%s' "$SYS_INFO" | jsonfilter -e '@.load[2]' 2>/dev/null || echo '0')"
+  LOCAL_TIME="$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo '')"
   MEM_TOTAL="$(printf '%s' "$SYS_INFO" | jsonfilter -e '@.memory.total' 2>/dev/null || echo '0')"
   MEM_AVAIL="$(printf '%s' "$SYS_INFO" | jsonfilter -e '@.memory.available' 2>/dev/null || echo '0')"
   ROOT_TOTAL="$(printf '%s' "$SYS_INFO" | jsonfilter -e '@.root.total' 2>/dev/null || echo '0')"
@@ -87,8 +93,8 @@ build_dashboard_json() {
   ADB_FEEDS="$(printf '%s' "$ADB_OUT" | sed -n 's/.*active_feeds[[:space:]]*:[[:space:]]*//p' | head -n 1)"
   [ -z "$ADB_DOMAINS" ] && ADB_DOMAINS="0"
 
-  printf '{"ok":true,"system":{"hostname":"%s","model":"%s","version":"%s","uptime":%s,"load_raw":%s,"load_5m_raw":%s,"mem_total":%s,"mem_avail":%s,"root_total_kb":%s,"root_used_kb":%s,"client_count":%s},"wan":{"up":%s,"ip":"%s","gateway":"%s"},"vpn":{"up":%s,"kill_switch":%s,"pbr_active":%s,"endpoint":"%s:%s","rx_bytes":%s,"tx_bytes":%s},"adblock":{"enabled":%s,"status":"%s","blocked_domains":%s,"feeds":"%s"}}' \
-    "$(json_str "$HOSTNAME")" "$(json_str "$MODEL")" "$(json_str "$OS_VER")" "${UPTIME:-0}" "${LOAD_1M:-0}" "${LOAD_5M:-0}" "${MEM_TOTAL:-0}" "${MEM_AVAIL:-0}" "${ROOT_TOTAL:-0}" "${ROOT_USED:-0}" "${CLIENT_COUNT:-0}" \
+  printf '{"ok":true,"system":{"hostname":"%s","model":"%s","arch":"%s","target":"%s","kernel":"%s","version":"%s","revision":"%s","local_time":"%s","uptime":%s,"load_raw":%s,"load_5m_raw":%s,"load_15m_raw":%s,"mem_total":%s,"mem_avail":%s,"root_total_kb":%s,"root_used_kb":%s,"client_count":%s},"wan":{"up":%s,"ip":"%s","gateway":"%s"},"vpn":{"up":%s,"kill_switch":%s,"pbr_active":%s,"endpoint":"%s:%s","rx_bytes":%s,"tx_bytes":%s},"adblock":{"enabled":%s,"status":"%s","blocked_domains":%s,"feeds":"%s"}}' \
+    "$(json_str "$HOSTNAME")" "$(json_str "$MODEL")" "$(json_str "$ARCH")" "$(json_str "$TARGET")" "$(json_str "$KERNEL")" "$(json_str "$OS_VER")" "$(json_str "$REVISION")" "$(json_str "$LOCAL_TIME")" "${UPTIME:-0}" "${LOAD_1M:-0}" "${LOAD_5M:-0}" "${LOAD_15M:-0}" "${MEM_TOTAL:-0}" "${MEM_AVAIL:-0}" "${ROOT_TOTAL:-0}" "${ROOT_USED:-0}" "${CLIENT_COUNT:-0}" \
     "${WAN_UP:-false}" "$(json_str "$WAN_IP")" "$(json_str "$WAN_GW")" \
     "$VPN_UP" "$KILL_SWITCH" "$PBR_ACTIVE" "$(json_str "$ENDPOINT_HOST")" "$(json_str "$ENDPOINT_PORT")" "${WG_RX:-0}" "${WG_TX:-0}" \
     "$ADB_ENABLED" "$(json_str "${ADB_STATUS:-unknown}")" "${ADB_DOMAINS:-0}" "$(json_str "$ADB_FEEDS")"

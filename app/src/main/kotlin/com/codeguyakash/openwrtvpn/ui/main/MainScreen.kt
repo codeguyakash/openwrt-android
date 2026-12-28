@@ -490,6 +490,7 @@ private fun HomeTab(
     val flashFraction = if (dash.system.rootTotalKb > 0) dash.system.rootUsedKb.toFloat() / dash.system.rootTotalKb else 0f
     val load1m = "%.2f".format(dash.system.loadRaw / 65536.0)
     val load5m = "%.2f".format(dash.system.load5mRaw / 65536.0)
+    val load15m = "%.2f".format(dash.system.load15mRaw / 65536.0)
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -505,14 +506,19 @@ private fun HomeTab(
                 Column {
                     Text(dash.system.model, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Text(
-                        "OpenWrt ${dash.system.version} • Uptime ${formatDuration(dash.system.uptimeSec)}",
+                        "Hostname: ${dash.system.hostname} • Uptime ${formatDuration(dash.system.uptimeSec)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
             HorizontalDivider()
-            InfoRow("CPU Load (1m / 5m)", "$load1m / $load5m")
+            InfoRow("Firmware Version", "OpenWrt ${dash.system.version} ${dash.system.revision}".trim())
+            if (dash.system.kernel.isNotBlank()) InfoRow("Kernel Version", dash.system.kernel)
+            if (dash.system.arch.isNotBlank()) InfoRow("Architecture", dash.system.arch)
+            if (dash.system.target.isNotBlank()) InfoRow("Target Platform", dash.system.target)
+            if (dash.system.localTime.isNotBlank()) InfoRow("Router Time", dash.system.localTime)
+            InfoRow("Load Avg (1/5/15m)", "$load1m / $load5m / $load15m")
             InfoRow("Connected Clients", "${dash.system.clientCount} devices")
             InfoRow("WAN IP", if (dash.wan.up) "${dash.wan.ip} (GW ${dash.wan.gateway})" else "Down")
             InfoRow("RAM (${(memFraction * 100).toInt()}%)", "${formatBytes(memUsed)} / ${formatBytes(dash.system.memTotalBytes)}")

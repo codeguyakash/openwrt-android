@@ -2,7 +2,7 @@
   <img src="assets/openwrt-logo.png" alt="OpenWrt Logo" width="280" />
 </p>
 
-# OpenWrt VPN & Router Controller (Android)
+# OpenWrt Router Controller (Android)
 
 [![GitHub Sponsors](https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-ea4aaa?logo=githubsponsors)](https://github.com/sponsors/codeguyakash)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
