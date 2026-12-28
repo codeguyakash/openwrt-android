@@ -1,0 +1,55 @@
+name: Bug Report
+description: Report a bug in the Android app or router-api.cgi
+title: "[Bug]: "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! Please fill in the details below so we can reproduce it.
+  - type: textarea
+    id: description
+    attributes:
+      label: Describe the bug
+      description: Clear description of what went wrong.
+      placeholder: App crashes when tapping...
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Exact steps to reproduce the issue.
+      placeholder: |
+        1. Connect to OpenWrt Wi-Fi
+        2. Open tab '...'
+        3. Tap '...'
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What did you expect to happen?
+    validations:
+      required: true
+  - type: input
+    id: openwrt_version
+    attributes:
+      label: OpenWrt Version & Router Model
+      placeholder: "e.g. OpenWrt 25.12.6 on JioRouter AX6000"
+    validations:
+      required: true
+  - type: input
+    id: android_version
+    attributes:
+      label: Android Version & App Version
+      placeholder: "e.g. Android 15, App v2.2.0"
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / Screenshots (Optional)
+      description: Paste relevant logcat or router logread output (remove any passwords/keys!).
+      render: shell
