@@ -52,13 +52,14 @@ jobs:
       - name: Prepare release artifacts
         run: |
           TAG="${GITHUB_REF_NAME}"
+          VER="${TAG#v}"
           mkdir -p release-assets
           if [ "${{ steps.keystore.outputs.signed }}" = "true" ]; then
-            cp app/build/outputs/apk/release/app-release.apk "release-assets/openwrt-android-${TAG}.apk"
+            cp "app/build/outputs/apk/release/app-release-v${VER}.apk" "release-assets/app-release-${TAG}.apk" 2>/dev/null || cp app/build/outputs/apk/release/app-release.apk "release-assets/app-release-${TAG}.apk"
           else
-            cp app/build/outputs/apk/release/app-release-unsigned.apk "release-assets/openwrt-android-${TAG}-unsigned.apk"
+            cp app/build/outputs/apk/release/app-release-unsigned*.apk "release-assets/app-release-${TAG}-unsigned.apk"
           fi
-          cp app/build/outputs/apk/debug/app-debug.apk "release-assets/openwrt-android-${TAG}-debug.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "release-assets/app-debug-${TAG}.apk"
           cp router/router-api.cgi "release-assets/router-api.cgi"
 
       - name: Extract changelog for tag

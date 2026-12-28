@@ -64,6 +64,22 @@ kotlin {
   jvmToolchain(17)
 }
 
+tasks.configureEach {
+  if (name == "assembleRelease") {
+    val vName = android.defaultConfig.versionName ?: "1.0"
+    val outDir = layout.buildDirectory.dir("outputs/apk/release").get().asFile
+    doLast {
+      val defaultApk = outDir.resolve("app-release.apk")
+      val unsignedApk = outDir.resolve("app-release-unsigned.apk")
+      if (defaultApk.exists()) {
+        defaultApk.copyTo(outDir.resolve("app-release-v$vName.apk"), overwrite = true)
+      } else if (unsignedApk.exists()) {
+        unsignedApk.copyTo(outDir.resolve("app-release-unsigned-v$vName.apk"), overwrite = true)
+      }
+    }
+  }
+}
+
 dependencies {
   val composeBom = platform(libs.androidx.compose.bom)
   implementation(composeBom)
