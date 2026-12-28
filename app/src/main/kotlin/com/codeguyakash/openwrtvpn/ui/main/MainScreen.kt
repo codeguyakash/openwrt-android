@@ -1,8 +1,11 @@
 package com.codeguyakash.openwrtvpn.ui.main
 
-import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,18 +20,41 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.GppBad
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Router
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -42,15 +68,19 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -58,6 +88,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -65,8 +96,10 @@ import androidx.navigation3.runtime.NavKey
 import com.codeguyakash.openwrtvpn.R
 import com.codeguyakash.openwrtvpn.data.ClientDevice
 import com.codeguyakash.openwrtvpn.data.DnsConfig
+import com.codeguyakash.openwrtvpn.data.PortForward
 import com.codeguyakash.openwrtvpn.data.RouterDashboard
 import com.codeguyakash.openwrtvpn.data.WifiRadio
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -77,6 +110,7 @@ fun MainScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     var showVpnOffDialog by remember { mutableStateOf(false) }
     var showRebootDialog by remember { mutableStateOf(false) }
 
@@ -116,19 +150,39 @@ fun MainScreen(
         modifier = modifier,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            CenterAlignedTopAppBar(
-                title = { Text(stringResource(R.string.app_name)) },
+            TopAppBar(
+                title = {
+                    Column {
+                        Text(
+                            text = stringResource(R.string.app_name),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = if (!state.isNetworkConnected || state.isUnreachable) {
+                                "Offline • ${state.routerIp}"
+                            } else {
+                                "LAN Connected • ${state.routerIp}"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (!state.isNetworkConnected || state.isUnreachable) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            }
+                        )
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
+                    containerColor = MaterialTheme.colorScheme.surface
                 ),
                 actions = {
                     if (state.isAuthenticated) {
-                        TextButton(
+                        IconButton(
                             onClick = { viewModel.loadTabData() },
                             enabled = !state.isLoading && !state.isBusyAction
                         ) {
-                            Text("Refresh")
+                            Icon(Icons.Rounded.Refresh, contentDescription = "Refresh")
                         }
                     }
                 }
@@ -138,16 +192,16 @@ fun MainScreen(
             if (state.isAuthenticated) {
                 NavigationBar {
                     RouterTab.entries.forEach { tab ->
+                        val icon = when (tab) {
+                            RouterTab.HOME -> Icons.Rounded.Home
+                            RouterTab.WIFI -> Icons.Rounded.Wifi
+                            RouterTab.NETWORK -> Icons.Rounded.Public
+                            RouterTab.SYSTEM -> Icons.Rounded.Tune
+                        }
                         NavigationBarItem(
                             selected = state.selectedTab == tab,
                             onClick = { viewModel.selectTab(tab) },
-                            icon = {
-                                Text(
-                                    text = tab.label.take(1),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            },
+                            icon = { Icon(icon, contentDescription = tab.label) },
                             label = { Text(tab.label) }
                         )
                     }
@@ -160,15 +214,9 @@ fun MainScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            NetworkBanner(
-                isNetworkConnected = state.isNetworkConnected,
-                routerIp = state.routerIp,
-                isUnreachable = state.isUnreachable
-            )
-
             if (!state.isAuthenticated) {
                 RouterLoginCard(
                     state = state,
@@ -183,7 +231,7 @@ fun MainScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(220.dp),
+                            .height(260.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         CircularProgressIndicator()
@@ -206,7 +254,8 @@ fun MainScreen(
                                     else viewModel.setVpnEnabled(true)
                                 },
                                 onToggleAdblock = viewModel::setAdblockEnabled,
-                                onReloadAdblock = viewModel::reloadAdblock
+                                onReloadAdblock = viewModel::reloadAdblock,
+                                onRenewWan = viewModel::renewWan
                             )
                         }
                         RouterTab.WIFI -> WifiTab(
@@ -217,12 +266,20 @@ fun MainScreen(
                         RouterTab.NETWORK -> NetworkTab(
                             dnsConfig = state.dnsConfig,
                             clients = state.clients,
+                            portForwards = state.portForwards,
+                            clientSearch = state.clientSearch,
+                            onClientSearchChange = viewModel::updateClientSearch,
                             isBusy = state.isLoading || state.isBusyAction,
-                            onSaveDns = viewModel::saveDns
+                            onSaveDns = viewModel::saveDns,
+                            onTogglePortForward = viewModel::togglePortForward,
+                            onCopyText = { label ->
+                                scope.launch { snackbarHostState.showSnackbar("Copied $label") }
+                            }
                         )
                         RouterTab.SYSTEM -> SystemTab(
-                            dash = state.dashboard,
                             logs = state.logs,
+                            logFilter = state.logFilter,
+                            onLogFilterChange = viewModel::updateLogFilter,
                             isBusy = state.isLoading || state.isBusyAction,
                             onRestartService = viewModel::restartService,
                             onRebootClick = { showRebootDialog = true },
@@ -231,6 +288,7 @@ fun MainScreen(
                     }
                 }
             }
+            Spacer(Modifier.height(8.dp))
         }
     }
 }
@@ -248,86 +306,149 @@ private fun HomeTab(
     isBusy: Boolean,
     onToggleVpn: () -> Unit,
     onToggleAdblock: (Boolean) -> Unit,
-    onReloadAdblock: () -> Unit
+    onReloadAdblock: () -> Unit,
+    onRenewWan: () -> Unit
 ) {
-    // 1. Proton VPN Card
-    val vpnContainer = if (dash.vpn.up) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.tertiaryContainer
-    val vpnContent = if (dash.vpn.up) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onTertiaryContainer
+    val vpnContainer = if (dash.vpn.up) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        MaterialTheme.colorScheme.errorContainer
+    }
+    val vpnContent = if (dash.vpn.up) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        MaterialTheme.colorScheme.onErrorContainer
+    }
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+    // Hero Protection Card
+    Surface(
+        color = vpnContainer,
+        shape = RoundedCornerShape(24.dp),
+        modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Surface(color = vpnContainer, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(vpnContent.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (dash.vpn.up) Icons.Rounded.Shield else Icons.Rounded.GppBad,
+                        contentDescription = null,
+                        tint = vpnContent,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (dash.vpn.up) "Proton VPN Active" else "VPN Off (Direct WAN)",
+                        text = if (dash.vpn.up) "Protected • Proton VPN" else "Unprotected • Direct WAN",
                         style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                         color = vpnContent
                     )
                     Text(
-                        text = if (dash.vpn.up) "All LAN & Wi-Fi traffic routed via WireGuard" else "Direct ISP WAN active",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = vpnContent
+                        text = dash.vpn.endpoint.ifBlank { "No endpoint" },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = vpnContent.copy(alpha = 0.85f)
                     )
                 }
             }
-            InfoRow("Endpoint", dash.vpn.endpoint.ifBlank { "—" })
-            InfoRow("Kill Switch", if (dash.vpn.killSwitch) "Active (Strict)" else "Disabled")
-            InfoRow("Policy Routing", if (dash.vpn.pbrActive) "Active" else "Stopped")
-            InfoRow("Tunnel Transfer", "↓ ${formatBytes(dash.vpn.rxBytes)}  ↑ ${formatBytes(dash.vpn.txBytes)}")
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                MetricTile(
+                    label = "Kill Switch",
+                    value = if (dash.vpn.killSwitch) "Strict ON" else "OFF",
+                    contentColor = vpnContent,
+                    modifier = Modifier.weight(1f)
+                )
+                MetricTile(
+                    label = "Policy Routing",
+                    value = if (dash.vpn.pbrActive) "Active" else "Stopped",
+                    contentColor = vpnContent,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                MetricTile(
+                    label = "Downloaded",
+                    value = formatBytes(dash.vpn.rxBytes),
+                    contentColor = vpnContent,
+                    modifier = Modifier.weight(1f)
+                )
+                MetricTile(
+                    label = "Uploaded",
+                    value = formatBytes(dash.vpn.txBytes),
+                    contentColor = vpnContent,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
             Button(
                 onClick = onToggleVpn,
                 enabled = !isBusy,
-                modifier = Modifier.fillMaxWidth().height(48.dp),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth().height(52.dp),
                 colors = if (dash.vpn.up) {
                     ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                 } else {
                     ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                 }
             ) {
+                Icon(Icons.Rounded.PowerSettingsNew, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
                 Text(if (dash.vpn.up) "Turn Off VPN" else "Turn On VPN")
             }
         }
     }
 
-    // 2. Adblock Card
+    // Adblock Card
     Card(
         modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
     ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
-                    Text("Adblock Protection", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        text = "Status: ${dash.adblock.status} • Blocked: ${dash.adblock.blockedDomains}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Rounded.Block, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Column {
+                        Text("Adblock Protection", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = "${dash.adblock.status} • ${dash.adblock.blockedDomains} domains",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
-                Switch(
-                    checked = dash.adblock.enabled,
-                    onCheckedChange = onToggleAdblock,
-                    enabled = !isBusy
-                )
+                Switch(checked = dash.adblock.enabled, onCheckedChange = onToggleAdblock, enabled = !isBusy)
             }
             if (dash.adblock.feeds.isNotBlank()) {
                 Text(
                     text = "Feeds: ${dash.adblock.feeds}",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             OutlinedButton(
                 onClick = onReloadAdblock,
                 enabled = !isBusy && dash.adblock.enabled,
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth().height(48.dp)
             ) {
                 Text("Reload Adblock Lists")
@@ -335,37 +456,79 @@ private fun HomeTab(
         }
     }
 
-    // 3. System & WAN Stats Card
+    // Router Health & Stats Card
     val memUsed = (dash.system.memTotalBytes - dash.system.memAvailBytes).coerceAtLeast(0L)
     val memFraction = if (dash.system.memTotalBytes > 0) memUsed.toFloat() / dash.system.memTotalBytes else 0f
     val flashFraction = if (dash.system.rootTotalKb > 0) dash.system.rootUsedKb.toFloat() / dash.system.rootTotalKb else 0f
     val load1m = "%.2f".format(dash.system.loadRaw / 65536.0)
     val load5m = "%.2f".format(dash.system.load5mRaw / 65536.0)
+
     Card(
         modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
     ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("${dash.system.model} Stats", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            InfoRow("OpenWrt", dash.system.version)
-            InfoRow("Uptime", formatDuration(dash.system.uptimeSec))
+        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(Icons.Rounded.Memory, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Column {
+                    Text(dash.system.model, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "OpenWrt ${dash.system.version} • Uptime ${formatDuration(dash.system.uptimeSec)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            HorizontalDivider()
             InfoRow("CPU Load (1m / 5m)", "$load1m / $load5m")
             InfoRow("Connected Clients", "${dash.system.clientCount} devices")
             InfoRow("WAN IP", if (dash.wan.up) "${dash.wan.ip} (GW ${dash.wan.gateway})" else "Down")
             InfoRow("RAM (${(memFraction * 100).toInt()}%)", "${formatBytes(memUsed)} / ${formatBytes(dash.system.memTotalBytes)}")
             LinearProgressIndicator(
                 progress = { memFraction.coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape)
             )
-            InfoRow("Flash Storage (${(flashFraction * 100).toInt()}%)", "${formatBytes(dash.system.rootUsedKb * 1024)} / ${formatBytes(dash.system.rootTotalKb * 1024)}")
+            InfoRow("Flash (${(flashFraction * 100).toInt()}%)", "${formatBytes(dash.system.rootUsedKb * 1024)} / ${formatBytes(dash.system.rootTotalKb * 1024)}")
             LinearProgressIndicator(
                 progress = { flashFraction.coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape)
             )
+            OutlinedButton(
+                onClick = onRenewWan,
+                enabled = !isBusy,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().height(48.dp)
+            ) {
+                Text("Renew WAN DHCP")
+            }
         }
     }
 }
 
+@Composable
+private fun MetricTile(
+    label: String,
+    value: String,
+    contentColor: androidx.compose.ui.graphics.Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = contentColor.copy(alpha = 0.10f),
+        shape = RoundedCornerShape(14.dp),
+        modifier = modifier
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Text(label, style = MaterialTheme.typography.labelSmall, color = contentColor.copy(alpha = 0.78f))
+            Text(value, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = contentColor)
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WifiTab(
     radios: List<WifiRadio>,
@@ -380,21 +543,34 @@ private fun WifiTab(
         var hidden by remember(radio.iface, radio.hidden) { mutableStateOf(radio.hidden) }
         var channel by remember(radio.iface, radio.channel) { mutableStateOf(radio.channel) }
 
+        val presets = if (radio.band == "5g") {
+            listOf("auto", "36", "40", "44", "48", "149")
+        } else {
+            listOf("auto", "1", "6", "11")
+        }
+
         Card(
             modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
         ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = if (radio.band == "5g") "5 GHz Wi-Fi (${radio.device})" else "2.4 GHz Wi-Fi (${radio.device})",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(Icons.Rounded.Wifi, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Text(
+                            text = if (radio.band == "5g") "5 GHz Wi-Fi (${radio.device})" else "2.4 GHz Wi-Fi (${radio.device})",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                     Switch(checked = enabled, onCheckedChange = { enabled = it }, enabled = !isBusy)
                 }
 
@@ -414,33 +590,33 @@ private fun WifiTab(
                     visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     trailingIcon = {
-                        TextButton(onClick = { showPassword = !showPassword }) {
-                            Text(if (showPassword) "Hide" else "Show")
+                        IconButton(onClick = { showPassword = !showPassword }) {
+                            Icon(
+                                imageVector = if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                contentDescription = if (showPassword) "Hide password" else "Show password"
+                            )
                         }
                     },
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                OutlinedTextField(
-                    value = channel,
-                    onValueChange = { channel = it },
-                    label = { Text("Channel (e.g. auto, 1, 6, 11, 36)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Hide SSID", style = MaterialTheme.typography.bodyMedium)
-                    Switch(checked = hidden, onCheckedChange = { hidden = it }, enabled = !isBusy)
+                Text("Channel", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    presets.forEach { ch ->
+                        FilterChip(
+                            selected = channel == ch,
+                            onClick = { channel = ch },
+                            label = { Text(ch) }
+                        )
+                    }
                 }
+
+                ToggleRow("Hide SSID", hidden, !isBusy) { hidden = it }
 
                 Button(
                     onClick = { onSaveWifi(radio.iface, ssid, password, enabled, hidden, channel) },
                     enabled = !isBusy,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth().height(48.dp)
                 ) {
                     Text("Save ${radio.band.uppercase()} Wi-Fi")
@@ -455,9 +631,16 @@ private fun WifiTab(
 private fun NetworkTab(
     dnsConfig: DnsConfig?,
     clients: List<ClientDevice>,
+    portForwards: List<PortForward>,
+    clientSearch: String,
+    onClientSearchChange: (String) -> Unit,
     isBusy: Boolean,
-    onSaveDns: (DnsConfig) -> Unit
+    onSaveDns: (DnsConfig) -> Unit,
+    onTogglePortForward: (Int, Boolean) -> Unit,
+    onCopyText: (String) -> Unit
 ) {
+    val context = LocalContext.current
+
     dnsConfig?.let { cfg ->
         var servers by remember(cfg.servers) { mutableStateOf(cfg.servers) }
         var noresolv by remember(cfg.noresolv) { mutableStateOf(cfg.noresolv) }
@@ -466,15 +649,19 @@ private fun NetworkTab(
 
         Card(
             modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
         ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("DNS Settings (dnsmasq)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Icon(Icons.Rounded.Dns, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Text("DNS Settings (dnsmasq)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                }
 
                 OutlinedTextField(
                     value = servers,
                     onValueChange = { servers = it },
-                    label = { Text("Upstream DNS Servers (space-separated)") },
+                    label = { Text("Upstream DNS Servers") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -493,6 +680,7 @@ private fun NetworkTab(
                 Button(
                     onClick = { onSaveDns(DnsConfig(servers.trim(), noresolv, filterAaaa, rebind)) },
                     enabled = !isBusy,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth().height(48.dp)
                 ) {
                     Text("Save DNS Settings")
@@ -501,28 +689,92 @@ private fun NetworkTab(
         }
     }
 
+    if (portForwards.isNotEmpty()) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+        ) {
+            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Firewall Port Forwards (${portForwards.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                portForwards.forEachIndexed { idx, pf ->
+                    if (idx > 0) HorizontalDivider()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(pf.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                            val target = if (pf.destIp.isNotBlank()) "${pf.destIp}:${pf.destPort}" else "Router DNAT"
+                            Text(
+                                "${pf.proto.uppercase()} :${pf.srcDport} → $target",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = pf.enabled,
+                            onCheckedChange = { onTogglePortForward(pf.index, it) },
+                            enabled = !isBusy
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    val filteredClients = remember(clients, clientSearch) {
+        val q = clientSearch.trim().lowercase()
+        if (q.isEmpty()) clients
+        else clients.filter {
+            it.hostname.lowercase().contains(q) || it.ip.contains(q) || it.mac.lowercase().contains(q)
+        }
+    }
+
     Card(
         modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
     ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(
-                text = "Connected Devices (${clients.size})",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
+        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(Icons.Rounded.Devices, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Text("Connected Devices (${filteredClients.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            }
+            OutlinedTextField(
+                value = clientSearch,
+                onValueChange = onClientSearchChange,
+                label = { Text("Search name, IP, or MAC") },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
             )
-            if (clients.isEmpty()) {
-                Text("No active DHCP leases found.", style = MaterialTheme.typography.bodyMedium)
+            if (filteredClients.isEmpty()) {
+                Text("No matching devices.", style = MaterialTheme.typography.bodyMedium)
             } else {
-                clients.forEachIndexed { idx, client ->
+                filteredClients.forEachIndexed { idx, client ->
                     if (idx > 0) HorizontalDivider()
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(client.hostname, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                        Text(
-                            "${client.ip}  •  ${client.mac}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(client.hostname, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                            Text(
+                                "${client.ip}  •  ${client.mac}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(onClick = {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cm.setPrimaryClip(ClipData.newPlainText("IP", client.ip))
+                            onCopyText(client.ip)
+                        }) {
+                            Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy IP", modifier = Modifier.size(18.dp))
+                        }
                     }
                 }
             }
@@ -533,29 +785,33 @@ private fun NetworkTab(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SystemTab(
-    dash: RouterDashboard?,
     logs: List<String>,
+    logFilter: String,
+    onLogFilterChange: (String) -> Unit,
     isBusy: Boolean,
     onRestartService: (String) -> Unit,
     onRebootClick: () -> Unit,
     onDisconnect: () -> Unit
 ) {
+    val context = LocalContext.current
+
     Card(
         modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
     ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Restart Services", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(Icons.Rounded.Router, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Text("Router Services & Controls", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            }
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 listOf("network", "firewall", "dnsmasq", "adblock", "pbr").forEach { svc ->
-                    OutlinedButton(
-                        onClick = { onRestartService(svc) },
-                        enabled = !isBusy
-                    ) {
-                        Text(svc)
+                    OutlinedButton(onClick = { onRestartService(svc) }, enabled = !isBusy) {
+                        Text("Restart $svc")
                     }
                 }
             }
@@ -563,6 +819,7 @@ private fun SystemTab(
             Button(
                 onClick = onRebootClick,
                 enabled = !isBusy,
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth().height(48.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
             ) {
@@ -571,38 +828,65 @@ private fun SystemTab(
             OutlinedButton(
                 onClick = onDisconnect,
                 enabled = !isBusy,
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth().height(48.dp)
             ) {
                 Text("Sign Out / Change Router")
             }
-            val context = LocalContext.current
             OutlinedButton(
                 onClick = {
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/sponsors/codeguyakash"))
-                    context.startActivity(intent)
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/sponsors/codeguyakash")))
                 },
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth().height(48.dp)
             ) {
+                Icon(Icons.Rounded.Favorite, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
                 Text("Sponsor on GitHub")
             }
         }
     }
 
+    val filteredLogs = remember(logs, logFilter) {
+        val base = when (logFilter) {
+            "Error" -> logs.filter { it.contains("err", true) || it.contains("fail", true) || it.contains("warn", true) }
+            "WireGuard" -> logs.filter { it.contains("proton", true) || it.contains("wireguard", true) }
+            "Adblock" -> logs.filter { it.contains("adblock", true) }
+            "Dnsmasq" -> logs.filter { it.contains("dnsmasq", true) }
+            else -> logs
+        }
+        base.takeLast(25)
+    }
+
     Card(
         modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
     ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Recent System Logs", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            if (logs.isEmpty()) {
-                Text("No logs loaded.", style = MaterialTheme.typography.bodySmall)
-            } else {
-                logs.takeLast(25).forEach { line ->
-                    Text(
-                        text = line,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace
+        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("System Logs", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("All", "Error", "WireGuard", "Adblock", "Dnsmasq").forEach { filter ->
+                    FilterChip(
+                        selected = logFilter == filter,
+                        onClick = { onLogFilterChange(filter) },
+                        label = { Text(filter) }
                     )
+                }
+            }
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (filteredLogs.isEmpty()) {
+                        Text("No matching log lines.", style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        filteredLogs.forEach { line ->
+                            Text(line, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+                        }
+                    }
                 }
             }
         }
@@ -634,26 +918,6 @@ private fun InfoRow(label: String, value: String) {
 }
 
 @Composable
-private fun NetworkBanner(isNetworkConnected: Boolean, routerIp: String, isUnreachable: Boolean) {
-    val errorState = !isNetworkConnected || isUnreachable
-    val containerColor = if (errorState) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer
-    val contentColor = if (errorState) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer
-    val text = when {
-        !isNetworkConnected -> "Wi-Fi disconnected. Connect to OpenWrt Wi-Fi."
-        isUnreachable -> "Router ($routerIp) unreachable. Check Wi-Fi connection."
-        else -> "Connected to OpenWrt LAN ($routerIp)"
-    }
-    Surface(modifier = Modifier.fillMaxWidth(), color = containerColor, shape = MaterialTheme.shapes.medium) {
-        Text(
-            text = text,
-            color = contentColor,
-            style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
-        )
-    }
-}
-
-@Composable
 private fun RouterLoginCard(
     state: MainUiState,
     onIpChange: (String) -> Unit,
@@ -662,13 +926,18 @@ private fun RouterLoginCard(
     onRememberChange: (Boolean) -> Unit,
     onConnect: () -> Unit
 ) {
+    var showRouterPassword by remember { mutableStateOf(false) }
+
     Card(
         modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
     ) {
-        Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            var showRouterPassword by remember { mutableStateOf(false) }
-            Text("OpenWrt Router Login", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        Column(modifier = Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Icon(Icons.Rounded.Router, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
+                Text("OpenWrt Router Login", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            }
             OutlinedTextField(value = state.routerIp, onValueChange = onIpChange, label = { Text("Router IP") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(value = state.username, onValueChange = onUsernameChange, label = { Text("Username") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(
@@ -679,8 +948,11 @@ private fun RouterLoginCard(
                 visualTransformation = if (showRouterPassword) VisualTransformation.None else PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 trailingIcon = {
-                    TextButton(onClick = { showRouterPassword = !showRouterPassword }) {
-                        Text(if (showRouterPassword) "Hide" else "Show")
+                    IconButton(onClick = { showRouterPassword = !showRouterPassword }) {
+                        Icon(
+                            imageVector = if (showRouterPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                            contentDescription = if (showRouterPassword) "Hide password" else "Show password"
+                        )
                     }
                 },
                 modifier = Modifier.fillMaxWidth()
@@ -692,7 +964,8 @@ private fun RouterLoginCard(
             Button(
                 onClick = onConnect,
                 enabled = !state.isLoading,
-                modifier = Modifier.fillMaxWidth().height(50.dp)
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().height(52.dp)
             ) {
                 if (state.isLoading) {
                     CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
@@ -710,6 +983,7 @@ private fun RouterLoginCard(
 private fun ErrorRetryCard(message: String, isLoading: Boolean, onRetry: () -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

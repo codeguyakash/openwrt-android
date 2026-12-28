@@ -11,8 +11,8 @@ android {
     applicationId = "com.codeguyakash.openwrtvpn"
     minSdk = 24
     targetSdk = 37
-    versionCode = 3
-    versionName = "2.1"
+    versionCode = 4
+    versionName = "2.2.0"
   }
 
   val hasKeystore = !System.getenv("ANDROID_KEYSTORE").isNullOrBlank()
@@ -82,6 +82,7 @@ dependencies {
   implementation(libs.androidx.compose.ui)
   implementation(libs.androidx.compose.ui.tooling.preview)
   implementation(libs.androidx.compose.material3)
+  implementation(libs.androidx.compose.material.icons.extended)
   // Tooling
   debugImplementation(libs.androidx.compose.ui.tooling)
   // Instrumented tests

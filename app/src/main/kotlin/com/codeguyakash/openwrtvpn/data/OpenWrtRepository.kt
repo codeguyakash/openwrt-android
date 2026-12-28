@@ -87,6 +87,16 @@ data class ClientDevice(
     val hostname: String
 )
 
+data class PortForward(
+    val index: Int,
+    val name: String,
+    val proto: String,
+    val srcDport: String,
+    val destIp: String,
+    val destPort: String,
+    val enabled: Boolean
+)
+
 data class RouterCredentials(
     val routerIp: String = DEFAULT_ROUTER_IP,
     val username: String = DEFAULT_USERNAME,
@@ -341,6 +351,33 @@ class OpenWrtRepository(private val context: Context) {
 
     suspend fun restartService(name: String): RouterResult<Unit> =
         callApi("service_restart", mapOf("name" to name), readTimeoutMs = 15000) { }
+
+    suspend fun renewWan(): RouterResult<RouterDashboard> =
+        callApi("wan_renew", readTimeoutMs = 15000, parser = ::parseDashboard)
+
+    suspend fun fetchPortForwards(): RouterResult<List<PortForward>> =
+        callApi("port_forwards", readTimeoutMs = 8000) { json ->
+            val arr = json.getJSONArray("forwards")
+            List(arr.length()) { i ->
+                val obj = arr.getJSONObject(i)
+                PortForward(
+                    index = obj.optInt("index", i),
+                    name = obj.optString("name", "Rule $i"),
+                    proto = obj.optString("proto", "tcp udp"),
+                    srcDport = obj.optString("src_dport", ""),
+                    destIp = obj.optString("dest_ip", ""),
+                    destPort = obj.optString("dest_port", ""),
+                    enabled = obj.optBoolean("enabled", true)
+                )
+            }
+        }
+
+    suspend fun togglePortForward(index: Int, enabled: Boolean): RouterResult<Unit> =
+        callApi(
+            "port_forward_toggle",
+            mapOf("index" to index.toString(), "enabled" to enabled.toString()),
+            readTimeoutMs = 12000
+        ) { }
 
     suspend fun rebootRouter(): RouterResult<Unit> =
         callApi("reboot", readTimeoutMs = 8000) { }

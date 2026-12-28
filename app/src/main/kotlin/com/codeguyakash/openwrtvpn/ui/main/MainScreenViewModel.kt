@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.codeguyakash.openwrtvpn.data.ClientDevice
 import com.codeguyakash.openwrtvpn.data.DnsConfig
 import com.codeguyakash.openwrtvpn.data.OpenWrtRepository
+import com.codeguyakash.openwrtvpn.data.PortForward
 import com.codeguyakash.openwrtvpn.data.RouterCredentials
 import com.codeguyakash.openwrtvpn.data.RouterDashboard
 import com.codeguyakash.openwrtvpn.data.RouterResult
@@ -39,7 +40,10 @@ data class MainUiState(
     val wifiRadios: List<WifiRadio> = emptyList(),
     val dnsConfig: DnsConfig? = null,
     val clients: List<ClientDevice> = emptyList(),
+    val portForwards: List<PortForward> = emptyList(),
     val logs: List<String> = emptyList(),
+    val clientSearch: String = "",
+    val logFilter: String = "All",
     val errorMessage: String? = null,
     val snackbarMessage: String? = null
 )
@@ -90,6 +94,8 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
     fun updateUsername(value: String) = _uiState.update { it.copy(username = value, errorMessage = null) }
     fun updatePassword(value: String) = _uiState.update { it.copy(password = value, errorMessage = null) }
     fun updateRememberCredentials(value: Boolean) = _uiState.update { it.copy(rememberCredentials = value) }
+    fun updateClientSearch(value: String) = _uiState.update { it.copy(clientSearch = value) }
+    fun updateLogFilter(value: String) = _uiState.update { it.copy(logFilter = value) }
     fun consumeSnackbar() = _uiState.update { it.copy(snackbarMessage = null) }
 
     fun connectAndLogin() {
@@ -127,6 +133,7 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
                 RouterTab.NETWORK -> {
                     val dnsRes = repository.fetchDns()
                     val clientsRes = repository.fetchClients()
+                    val pfRes = repository.fetchPortForwards()
                     if (dnsRes is RouterResult.Error) {
                         applyError(dnsRes)
                     } else if (clientsRes is RouterResult.Error) {
@@ -136,7 +143,8 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
                             it.copy(
                                 isLoading = false,
                                 dnsConfig = (dnsRes as RouterResult.Success).data,
-                                clients = (clientsRes as RouterResult.Success).data
+                                clients = (clientsRes as RouterResult.Success).data,
+                                portForwards = (pfRes as? RouterResult.Success)?.data ?: emptyList()
                             )
                         }
                     }
@@ -223,6 +231,31 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
             call = { repository.restartService(name) },
             onSuccess = {
                 _uiState.update { it.copy(snackbarMessage = "Service '$name' restarted") }
+            }
+        )
+    }
+
+    fun renewWan() {
+        runBusyAction(
+            call = { repository.renewWan() },
+            onSuccess = { dash ->
+                _uiState.update { it.copy(dashboard = dash, snackbarMessage = "WAN DHCP renewed") }
+            }
+        )
+    }
+
+    fun togglePortForward(index: Int, enabled: Boolean) {
+        runBusyAction(
+            call = { repository.togglePortForward(index, enabled) },
+            onSuccess = {
+                _uiState.update {
+                    it.copy(
+                        portForwards = it.portForwards.map { pf ->
+                            if (pf.index == index) pf.copy(enabled = enabled) else pf
+                        },
+                        snackbarMessage = if (enabled) "Rule enabled" else "Rule disabled"
+                    )
+                }
             }
         )
     }

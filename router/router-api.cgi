@@ -275,6 +275,44 @@ EOF
         ;;
     esac
     ;;
+  wan_renew)
+    ifup wan >/dev/null 2>&1 || true
+    sleep 2
+    send_json "200 OK" "$(build_dashboard_json)"
+    ;;
+  port_forwards)
+    PF_LIST=""
+    IDX=0
+    while uci -q get firewall.@redirect[$IDX] >/dev/null 2>&1; do
+      NAME="$(uci -q get firewall.@redirect[$IDX].name 2>/dev/null || echo "Rule $IDX")"
+      PROTO="$(uci -q get firewall.@redirect[$IDX].proto 2>/dev/null || echo 'tcp udp')"
+      SDPORT="$(uci -q get firewall.@redirect[$IDX].src_dport 2>/dev/null || echo '')"
+      DIP="$(uci -q get firewall.@redirect[$IDX].dest_ip 2>/dev/null || echo '')"
+      DPORT="$(uci -q get firewall.@redirect[$IDX].dest_port 2>/dev/null || echo '')"
+      EN_VAL="$(uci -q get firewall.@redirect[$IDX].enabled 2>/dev/null || echo '1')"
+      EN="true"; [ "$EN_VAL" = "0" ] && EN="false"
+      ITEM="{\"index\":$IDX,\"name\":\"$(json_str "$NAME")\",\"proto\":\"$(json_str "$PROTO")\",\"src_dport\":\"$(json_str "$SDPORT")\",\"dest_ip\":\"$(json_str "$DIP")\",\"dest_port\":\"$(json_str "$DPORT")\",\"enabled\":$EN}"
+      if [ -z "$PF_LIST" ]; then PF_LIST="$ITEM"; else PF_LIST="${PF_LIST},${ITEM}"; fi
+      IDX=$((IDX + 1))
+    done
+    send_json "200 OK" "{\"ok\":true,\"forwards\":[${PF_LIST}]}"
+    ;;
+  port_forward_toggle)
+    IDX="$(get_param index)"
+    EN="$(get_param enabled)"
+    if ! printf '%s' "$IDX" | grep -Eq '^[0-9]+$' || ! uci -q get firewall.@redirect[$IDX] >/dev/null 2>&1; then
+      send_json "400 Bad Request" '{"ok":false,"error":"Invalid port forward index"}'
+      exit 0
+    fi
+    if [ "$EN" = "true" ] || [ "$EN" = "1" ]; then
+      uci set firewall.@redirect[$IDX].enabled="1"
+    else
+      uci set firewall.@redirect[$IDX].enabled="0"
+    fi
+    uci commit firewall
+    /etc/init.d/firewall reload >/dev/null 2>&1 || true
+    send_json "200 OK" '{"ok":true}'
+    ;;
   reboot)
     (sleep 1; reboot) >/dev/null 2>&1 &
     send_json "200 OK" '{"ok":true}'
