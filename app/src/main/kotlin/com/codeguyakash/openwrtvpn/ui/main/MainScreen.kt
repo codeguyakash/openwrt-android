@@ -1,5 +1,8 @@
 package com.codeguyakash.openwrtvpn.ui.main
 
+import android.app.Application
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,6 +51,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -570,6 +574,16 @@ private fun SystemTab(
                 modifier = Modifier.fillMaxWidth().height(48.dp)
             ) {
                 Text("Sign Out / Change Router")
+            }
+            val context = LocalContext.current
+            OutlinedButton(
+                onClick = {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/sponsors/codeguyakash"))
+                    context.startActivity(intent)
+                },
+                modifier = Modifier.fillMaxWidth().height(48.dp)
+            ) {
+                Text("Sponsor on GitHub")
             }
         }
     }

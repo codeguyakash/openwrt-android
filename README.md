@@ -1,5 +1,8 @@
 # OpenWrt VPN & Router Controller (Android)
 
+[![GitHub Sponsors](https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-ea4aaa?logo=githubsponsors)](https://github.com/sponsors/codeguyakash)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 An open-source Material 3 Android companion app for managing **OpenWrt** routers over your local LAN — featuring **WireGuard VPN + Kill Switch**, **Adblock**, **Wi-Fi (2.4 GHz & 5 GHz)**, **DNS & Connected Clients**, and **System Stats & Logs**.
 
 ## Features
@@ -36,7 +39,7 @@ Tested on **OpenWrt 25.12** with `uhttpd`, `rpcd`, `wireguard-tools`, `pbr`, and
    scp -O router/router-api.cgi root@192.168.10.1:/www/cgi-bin/router-api
    ssh root@192.168.10.1 "chmod +x /www/cgi-bin/router-api"
    ```
-2. Ensure your WireGuard interface is named `proton0` (with peer `proton_peer`) or adjust [`router/router-api.cgi`](router/router-api.cgi) to match your interface name.
+2. The script auto-detects your WireGuard interface/peer and Wi-Fi `wifi-iface` sections automatically (falls back to `proton0` if none found).
 3. If your router IP is not `192.168.10.1`, update [`network_security_config.xml`](app/src/main/res/xml/network_security_config.xml) to allow local cleartext HTTP for your router's LAN IP.
 
 ## Building from Source
@@ -66,6 +69,12 @@ export ANDROID_KEY_PASSWORD=your_key_password
 ## Contributing
 
 Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
+
+## Sponsor
+
+If this app saves you time or helps protect your home network, consider sponsoring its development:
+
+**[Sponsor on GitHub](https://github.com/sponsors/codeguyakash)**
 
 ## License
 

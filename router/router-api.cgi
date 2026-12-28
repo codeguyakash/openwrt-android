@@ -38,11 +38,16 @@ fi
 ACTION="$(get_param action)"
 [ -z "$ACTION" ] && ACTION="dashboard"
 
+WG_IFACE="$(uci show network 2>/dev/null | sed -n "s/^network\.\([^=]*\)\.proto='wireguard'/\1/p" | head -n 1)"
+[ -z "$WG_IFACE" ] && WG_IFACE="proton0"
+WG_PEER="$(uci show network 2>/dev/null | sed -n "s/^network\.\([^=]*\)=wireguard_${WG_IFACE}/\1/p" | head -n 1)"
+[ -z "$WG_PEER" ] && WG_PEER="proton_peer"
+
 build_dashboard_json() {
   SYS_INFO="$(ubus call system info 2>/dev/null || echo '{}')"
   SYS_BOARD="$(ubus call system board 2>/dev/null || echo '{}')"
   WAN_STATUS="$(ifstatus wan 2>/dev/null || echo '{}')"
-  VPN_STATUS="$(ifstatus proton0 2>/dev/null || echo '{}')"
+  VPN_STATUS="$(ifstatus "$WG_IFACE" 2>/dev/null || echo '{}')"
 
   HOSTNAME="$(printf '%s' "$SYS_BOARD" | jsonfilter -e '@.hostname' 2>/dev/null || echo 'OpenWrt')"
   MODEL="$(printf '%s' "$SYS_BOARD" | jsonfilter -e '@.model' 2>/dev/null || echo 'Router')"
@@ -67,10 +72,10 @@ build_dashboard_json() {
   uci -q get firewall.lan_wan >/dev/null 2>&1 && KILL_SWITCH="false"
   PBR_ACTIVE="false"
   [ "$(uci -q get pbr.config.enabled 2>/dev/null)" = "1" ] && PBR_ACTIVE="true"
-  ENDPOINT_HOST="$(uci -q get network.proton_peer.endpoint_host 2>/dev/null || echo '')"
-  ENDPOINT_PORT="$(uci -q get network.proton_peer.endpoint_port 2>/dev/null || echo '')"
+  ENDPOINT_HOST="$(uci -q get network.${WG_PEER}.endpoint_host 2>/dev/null || echo '')"
+  ENDPOINT_PORT="$(uci -q get network.${WG_PEER}.endpoint_port 2>/dev/null || echo '')"
 
-  WG_DUMP="$(wg show proton0 dump 2>/dev/null | sed -n '2p' || true)"
+  WG_DUMP="$(wg show "$WG_IFACE" dump 2>/dev/null | sed -n '2p' || true)"
   WG_RX="$(printf '%s' "$WG_DUMP" | awk '{print $6+0}')"
   WG_TX="$(printf '%s' "$WG_DUMP" | awk '{print $7+0}')"
 
@@ -95,7 +100,7 @@ case "$ACTION" in
     ;;
   vpn_on)
     uci set network.wan.peerdns="0"
-    uci set network.proton0.auto="1"
+    uci set network.${WG_IFACE}.auto="1"
     uci commit network
     uci set dhcp.@dnsmasq[0].noresolv="1"
     uci commit dhcp
@@ -106,7 +111,7 @@ case "$ACTION" in
     uci set firewall.block_wan_dns.enabled="1"
     uci commit firewall
     /etc/init.d/network reload >/dev/null 2>&1 || true
-    ifup proton0 >/dev/null 2>&1 || true
+    ifup "$WG_IFACE" >/dev/null 2>&1 || true
     /etc/init.d/firewall reload >/dev/null 2>&1 || true
     /etc/init.d/dnsmasq restart >/dev/null 2>&1 || true
     /etc/init.d/pbr restart >/dev/null 2>&1 || true
@@ -115,7 +120,7 @@ case "$ACTION" in
     ;;
   vpn_off)
     uci set network.wan.peerdns="1"
-    uci set network.proton0.auto="0"
+    uci set network.${WG_IFACE}.auto="0"
     uci commit network
     uci set dhcp.@dnsmasq[0].noresolv="0"
     uci commit dhcp
@@ -128,7 +133,7 @@ case "$ACTION" in
     uci set firewall.block_wan_dns.enabled="0"
     uci commit firewall
     /etc/init.d/pbr stop >/dev/null 2>&1 || true
-    ifdown proton0 >/dev/null 2>&1 || true
+    ifdown "$WG_IFACE" >/dev/null 2>&1 || true
     /etc/init.d/network reload >/dev/null 2>&1 || true
     /etc/init.d/firewall reload >/dev/null 2>&1 || true
     /etc/init.d/dnsmasq restart >/dev/null 2>&1 || true
@@ -156,8 +161,10 @@ case "$ACTION" in
     send_json "200 OK" "$(build_dashboard_json)"
     ;;
   wifi_get)
-    wifi_item() {
-      DEV="$1"; IFACE="$2"
+    RADIOS_JSON=""
+    for IFACE in $(uci show wireless 2>/dev/null | sed -n "s/^wireless\.\([^=]*\)=wifi-iface$/\1/p"); do
+      DEV="$(uci -q get wireless.${IFACE}.device 2>/dev/null || echo '')"
+      [ -z "$DEV" ] && continue
       BAND="$(uci -q get wireless.${DEV}.band 2>/dev/null || echo '')"
       CHAN="$(uci -q get wireless.${DEV}.channel 2>/dev/null || echo 'auto')"
       SSID="$(uci -q get wireless.${IFACE}.ssid 2>/dev/null || echo '')"
@@ -167,10 +174,11 @@ case "$ACTION" in
       ENC="$(uci -q get wireless.${IFACE}.encryption 2>/dev/null || echo 'psk2')"
       EN="true"; [ "$DIS" = "1" ] && EN="false"
       HI="false"; [ "$HID" = "1" ] && HI="true"
-      printf '{"iface":"%s","device":"%s","band":"%s","channel":"%s","ssid":"%s","password":"%s","enabled":%s,"hidden":%s,"encryption":"%s"}' \
-        "$IFACE" "$DEV" "$(json_str "$BAND")" "$(json_str "$CHAN")" "$(json_str "$SSID")" "$(json_str "$KEY")" "$EN" "$HI" "$(json_str "$ENC")"
-    }
-    send_json "200 OK" "{\"ok\":true,\"radios\":[$(wifi_item radio0 default_radio0),$(wifi_item radio1 default_radio1)]}"
+      ITEM="$(printf '{"iface":"%s","device":"%s","band":"%s","channel":"%s","ssid":"%s","password":"%s","enabled":%s,"hidden":%s,"encryption":"%s"}' \
+        "$IFACE" "$DEV" "$(json_str "$BAND")" "$(json_str "$CHAN")" "$(json_str "$SSID")" "$(json_str "$KEY")" "$EN" "$HI" "$(json_str "$ENC")")"
+      if [ -z "$RADIOS_JSON" ]; then RADIOS_JSON="$ITEM"; else RADIOS_JSON="${RADIOS_JSON},${ITEM}"; fi
+    done
+    send_json "200 OK" "{\"ok\":true,\"radios\":[${RADIOS_JSON}]}"
     ;;
   wifi_set)
     IFACE="$(get_param iface)"
@@ -179,11 +187,11 @@ case "$ACTION" in
     EN="$(get_param enabled)"
     HID="$(get_param hidden)"
     CHAN="$(get_param channel)"
-    case "$IFACE" in
-      default_radio0) DEV="radio0" ;;
-      default_radio1) DEV="radio1" ;;
-      *) send_json "400 Bad Request" '{"ok":false,"error":"Invalid wifi iface"}'; exit 0 ;;
-    esac
+    DEV="$(uci -q get wireless.${IFACE}.device 2>/dev/null || echo '')"
+    if [ -z "$IFACE" ] || [ -z "$DEV" ]; then
+      send_json "400 Bad Request" '{"ok":false,"error":"Invalid wifi iface"}'
+      exit 0
+    fi
     if [ -n "$SSID" ]; then uci set wireless.${IFACE}.ssid="$SSID"; fi
     if [ -n "$PASS" ]; then
       if [ "${#PASS}" -lt 8 ]; then
