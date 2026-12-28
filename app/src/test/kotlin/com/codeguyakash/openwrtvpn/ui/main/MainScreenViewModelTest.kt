@@ -1,27 +1,25 @@
 package com.codeguyakash.openwrtvpn.ui.main
 
-import com.codeguyakash.openwrtvpn.data.DataRepository
-import junit.framework.TestCase.assertEquals
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.test.runTest
+import com.codeguyakash.openwrtvpn.data.RouterCredentials
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MainScreenViewModelTest {
   @Test
-  fun uiState_initiallyLoading() = runTest {
-    val viewModel = MainScreenViewModel(FakeMyModelRepository())
-    assertEquals(viewModel.uiState.first(), MainScreenUiState.Loading)
+  fun defaultCredentials_useOpenWrtDefaults() {
+    val creds = RouterCredentials()
+    assertEquals("192.168.10.1", creds.routerIp)
+    assertEquals("root", creds.username)
+    assertTrue(creds.rememberCredentials)
   }
 
   @Test
-  fun uiState_onItemSaved_isDisplayed() = runTest {
-    val viewModel = MainScreenViewModel(FakeMyModelRepository())
-    assertEquals(viewModel.uiState.first(), MainScreenUiState.Loading)
+  fun initialUiState_startsOnHomeTabAndUnauthenticated() {
+    val state = MainUiState()
+    assertEquals(RouterTab.HOME, state.selectedTab)
+    assertFalse(state.isAuthenticated)
+    assertFalse(state.isLoading)
   }
-}
-
-private class FakeMyModelRepository : DataRepository {
-  override val data: Flow<List<String>> = flow { emit(listOf("Sample")) }
 }

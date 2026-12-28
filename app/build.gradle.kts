@@ -15,25 +15,30 @@ android {
     versionName = "2.1"
   }
 
-  signingConfigs {
-    create("release") {
-      storeFile = file(
-        System.getenv("ANDROID_KEYSTORE")
-          ?: error("ANDROID_KEYSTORE missing")
-      )
-      storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
-        ?: error("ANDROID_KEYSTORE_PASSWORD missing")
-      keyAlias = System.getenv("ANDROID_KEY_ALIAS")
-        ?: error("ANDROID_KEY_ALIAS missing")
-      keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
-        ?: error("ANDROID_KEY_PASSWORD missing")
+  val hasKeystore = !System.getenv("ANDROID_KEYSTORE").isNullOrBlank()
+  if (hasKeystore) {
+    signingConfigs {
+      create("release") {
+        storeFile = file(
+          System.getenv("ANDROID_KEYSTORE")
+            ?: error("ANDROID_KEYSTORE missing")
+        )
+        storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+          ?: error("ANDROID_KEYSTORE_PASSWORD missing")
+        keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+          ?: error("ANDROID_KEY_ALIAS missing")
+        keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+          ?: error("ANDROID_KEY_PASSWORD missing")
+      }
     }
   }
 
   buildTypes {
     release {
       isMinifyEnabled = false
-      signingConfig = signingConfigs.getByName("release")
+      if (hasKeystore) {
+        signingConfig = signingConfigs.getByName("release")
+      }
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
     }
   }
