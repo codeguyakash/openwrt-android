@@ -90,7 +90,18 @@ data class DnsConfig(
 data class ClientDevice(
     val ip: String,
     val mac: String,
-    val hostname: String
+    val hostname: String,
+    val conns: Int = 0,
+    val txBytes: Long = 0,
+    val rxBytes: Long = 0
+)
+
+data class ClientConnection(
+    val proto: String,
+    val dst: String,
+    val dport: String,
+    val txBytes: Long,
+    val rxBytes: Long
 )
 
 data class PortForward(
@@ -403,7 +414,25 @@ class OpenWrtRepository(private val context: Context) {
                 ClientDevice(
                     ip = obj.optString("ip", ""),
                     mac = obj.optString("mac", ""),
-                    hostname = obj.optString("hostname", "Unknown")
+                    hostname = obj.optString("hostname", "Unknown"),
+                    conns = obj.optInt("conns", 0),
+                    txBytes = obj.optLong("tx_bytes", 0),
+                    rxBytes = obj.optLong("rx_bytes", 0)
+                )
+            }
+        }
+
+    suspend fun fetchClientConnections(ip: String): RouterResult<List<ClientConnection>> =
+        callApi("client_connections", mapOf("ip" to ip), readTimeoutMs = 8000) { json ->
+            val arr = json.getJSONArray("connections")
+            List(arr.length()) { i ->
+                val obj = arr.getJSONObject(i)
+                ClientConnection(
+                    proto = obj.optString("proto", ""),
+                    dst = obj.optString("dst", ""),
+                    dport = obj.optString("dport", ""),
+                    txBytes = obj.optLong("tx_bytes", 0),
+                    rxBytes = obj.optLong("rx_bytes", 0)
                 )
             }
         }

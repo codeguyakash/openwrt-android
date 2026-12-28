@@ -253,11 +253,56 @@ case "$ACTION" in
       while read -r exp mac ip host id; do
         [ -z "$ip" ] && continue
         [ "$host" = "*" ] && host="Unknown"
-        ITEM="{\"ip\":\"$(json_str "$ip")\",\"mac\":\"$(json_str "$mac")\",\"hostname\":\"$(json_str "$host")\"}"
+        STATS="$(awk -v tip="$ip" '
+          index($0, "src=" tip " ") {
+            c++; up=0; dn=0;
+            for(i=1;i<=NF;i++) {
+              if($i ~ /^bytes=/) {
+                val=substr($i,7)+0;
+                if(up==0) up=val; else dn=val;
+              }
+            }
+            tup+=up; tdn+=dn;
+          }
+          END { printf "%d %d %d", c+0, tup+0, tdn+0 }
+        ' /proc/net/nf_conntrack 2>/dev/null || echo '0 0 0')"
+        CONNS="$(printf '%s' "$STATS" | awk '{print $1}')"
+        TXB="$(printf '%s' "$STATS" | awk '{print $2}')"
+        RXB="$(printf '%s' "$STATS" | awk '{print $3}')"
+        ITEM="{\"ip\":\"$(json_str "$ip")\",\"mac\":\"$(json_str "$mac")\",\"hostname\":\"$(json_str "$host")\",\"conns\":${CONNS:-0},\"tx_bytes\":${TXB:-0},\"rx_bytes\":${RXB:-0}}"
         if [ -z "$LIST" ]; then LIST="$ITEM"; else LIST="${LIST},${ITEM}"; fi
       done < /tmp/dhcp.leases
     fi
     send_json "200 OK" "{\"ok\":true,\"clients\":[${LIST}]}"
+    ;;
+  client_connections)
+    TIP="$(get_param ip)"
+    if [ -z "$TIP" ] || [ -n "$(printf '%s' "$TIP" | tr -d '0-9.')" ]; then
+      send_json "400 Bad Request" '{"ok":false,"error":"Invalid IP"}'
+      exit 0
+    fi
+    CONN_JSON="$(awk -v tip="$TIP" '
+      index($0, "src=" tip " ") {
+        proto=$3; dst=""; dport=""; up=0; dn=0;
+        for(i=1;i<=NF;i++) {
+          if($i ~ /^dst=/ && dst=="") dst=substr($i,5);
+          else if($i ~ /^dport=/ && dport=="") dport=substr($i,7);
+          else if($i ~ /^bytes=/) {
+            val=substr($i,7)+0;
+            if(up==0) up=val; else dn=val;
+          }
+        }
+        if(dst!="") printf "{\"proto\":\"%s\",\"dst\":\"%s\",\"dport\":\"%s\",\"tx_bytes\":%d,\"rx_bytes\":%d}\n", proto, dst, dport, up, dn;
+      }
+    ' /proc/net/nf_conntrack 2>/dev/null | head -n 25)"
+    LIST=""
+    while IFS= read -r item; do
+      [ -z "$item" ] && continue
+      if [ -z "$LIST" ]; then LIST="$item"; else LIST="${LIST},${item}"; fi
+    done <<EOF
+$CONN_JSON
+EOF
+    send_json "200 OK" "{\"ok\":true,\"connections\":[${LIST}]}"
     ;;
   logs)
     LINES=""

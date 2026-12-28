@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -96,6 +97,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.NavKey
 import com.codeguyakash.openwrtvpn.R
+import com.codeguyakash.openwrtvpn.data.ClientConnection
 import com.codeguyakash.openwrtvpn.data.ClientDevice
 import com.codeguyakash.openwrtvpn.data.DnsConfig
 import com.codeguyakash.openwrtvpn.data.PbrPolicy
@@ -133,6 +135,16 @@ fun MainScreen(
         val msg = state.snackbarMessage ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(msg)
         viewModel.consumeSnackbar()
+    }
+
+    if (state.selectedClient != null) {
+        ClientActivityDialog(
+            client = state.selectedClient!!,
+            connections = state.clientConnections,
+            isLoading = state.isLoadingClientConns,
+            onRefresh = { viewModel.inspectClient(state.selectedClient!!) },
+            onDismiss = viewModel::dismissClientInspect
+        )
     }
 
     if (showVpnOffDialog) {
@@ -308,6 +320,7 @@ fun MainScreen(
                             onSaveDns = viewModel::saveDns,
                             onTogglePortForward = viewModel::togglePortForward,
                             onRunDiagnostic = viewModel::runDiagnostic,
+                            onInspectClient = viewModel::inspectClient,
                             onCopyText = { label ->
                                 scope.launch { snackbarHostState.showSnackbar("Copied $label") }
                             }
@@ -754,6 +767,7 @@ private fun NetworkTab(
     onSaveDns: (DnsConfig) -> Unit,
     onTogglePortForward: (Int, Boolean) -> Unit,
     onRunDiagnostic: (String, String) -> Unit,
+    onInspectClient: (ClientDevice) -> Unit,
     onCopyText: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -873,7 +887,10 @@ private fun NetworkTab(
                 filteredClients.forEachIndexed { idx, client ->
                     if (idx > 0) HorizontalDivider()
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onInspectClient(client) }
+                            .padding(vertical = 4.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -883,6 +900,11 @@ private fun NetworkTab(
                                 "${client.ip}  •  ${client.mac}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                "${client.conns} active • ↓ ${formatBytes(client.rxBytes)}  ↑ ${formatBytes(client.txBytes)} (Tap for details)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
                             )
                         }
                         IconButton(onClick = {
@@ -1277,6 +1299,51 @@ private fun ErrorRetryCard(message: String, isLoading: Boolean, onRetry: () -> U
             }
         }
     }
+}
+
+@Composable
+private fun ClientActivityDialog(
+    client: ClientDevice,
+    connections: List<ClientConnection>,
+    isLoading: Boolean,
+    onRefresh: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("${client.hostname} (${client.ip})") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    "Active: ${client.conns} • ↓ ${formatBytes(client.rxBytes)}  ↑ ${formatBytes(client.txBytes)}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                HorizontalDivider()
+                when {
+                    isLoading -> CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                    connections.isEmpty() -> Text("No active connections.", style = MaterialTheme.typography.bodySmall)
+                    else -> connections.forEach { conn ->
+                        val port = if (conn.dport.isNotBlank()) ":${conn.dport}" else ""
+                        Text(
+                            text = "${conn.proto.uppercase()} ${conn.dst}$port  (↓${formatBytes(conn.rxBytes)} ↑${formatBytes(conn.txBytes)})",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onRefresh, enabled = !isLoading) { Text("Refresh") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        }
+    )
 }
 
 @Composable

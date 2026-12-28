@@ -3,6 +3,7 @@ package com.codeguyakash.openwrtvpn.ui.main
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.codeguyakash.openwrtvpn.data.ClientConnection
 import com.codeguyakash.openwrtvpn.data.ClientDevice
 import com.codeguyakash.openwrtvpn.data.DnsConfig
 import com.codeguyakash.openwrtvpn.data.OpenWrtRepository
@@ -50,6 +51,9 @@ data class MainUiState(
     val interfaces: List<RouterInterface> = emptyList(),
     val routes: List<String> = emptyList(),
     val clients: List<ClientDevice> = emptyList(),
+    val selectedClient: ClientDevice? = null,
+    val clientConnections: List<ClientConnection> = emptyList(),
+    val isLoadingClientConns: Boolean = false,
     val portForwards: List<PortForward> = emptyList(),
     val diagOutput: String = "",
     val logs: List<String> = emptyList(),
@@ -353,6 +357,24 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
             call = { repository.fetchPackages(query.trim()) },
             onSuccess = { list -> _uiState.update { it.copy(packages = list) } }
         )
+    }
+
+    fun inspectClient(client: ClientDevice) {
+        _uiState.update { it.copy(selectedClient = client, clientConnections = emptyList(), isLoadingClientConns = true) }
+        viewModelScope.launch {
+            when (val res = repository.fetchClientConnections(client.ip)) {
+                is RouterResult.Success -> _uiState.update {
+                    it.copy(isLoadingClientConns = false, clientConnections = res.data)
+                }
+                is RouterResult.Error -> _uiState.update {
+                    it.copy(isLoadingClientConns = false, snackbarMessage = res.message)
+                }
+            }
+        }
+    }
+
+    fun dismissClientInspect() {
+        _uiState.update { it.copy(selectedClient = null, clientConnections = emptyList(), isLoadingClientConns = false) }
     }
 
     fun rebootRouter() {
