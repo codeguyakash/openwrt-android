@@ -26,8 +26,8 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Run unit tests
-        run: ./gradlew testDebugUnitTest --no-daemon
+      - name: Check formatting and run unit tests
+        run: ./gradlew ktlintCheck testDebugUnitTest --no-daemon
 
       - name: Decode release keystore (if configured)
         id: keystore

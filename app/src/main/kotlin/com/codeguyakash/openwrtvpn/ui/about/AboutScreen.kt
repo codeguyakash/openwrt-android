@@ -87,7 +87,6 @@ fun AboutScreen(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // App Identity Card
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(24.dp),
@@ -130,7 +129,6 @@ fun AboutScreen(
                 }
             }
 
-            // Community, Sponsor, Support & Feedback
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(20.dp),
@@ -174,7 +172,6 @@ fun AboutScreen(
                 }
             }
 
-            // Privacy Policy, License & Attribution
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(20.dp),
@@ -204,7 +201,6 @@ fun AboutScreen(
                 }
             }
 
-            // Build & Device Metadata
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(20.dp),

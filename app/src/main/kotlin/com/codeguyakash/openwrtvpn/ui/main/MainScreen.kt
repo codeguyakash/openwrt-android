@@ -363,7 +363,6 @@ private fun HomeTab(
         MaterialTheme.colorScheme.onErrorContainer
     }
 
-    // Hero Protection Card
     Surface(
         color = vpnContainer,
         shape = RoundedCornerShape(24.dp),
@@ -450,7 +449,6 @@ private fun HomeTab(
         }
     }
 
-    // Adblock Card
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
@@ -499,7 +497,6 @@ private fun HomeTab(
         }
     }
 
-    // Router Health & Stats Card
     val memUsed = (dash.system.memTotalBytes - dash.system.memAvailBytes).coerceAtLeast(0L)
     val memFraction = if (dash.system.memTotalBytes > 0) memUsed.toFloat() / dash.system.memTotalBytes else 0f
     val flashFraction = if (dash.system.rootTotalKb > 0) dash.system.rootUsedKb.toFloat() / dash.system.rootTotalKb else 0f
