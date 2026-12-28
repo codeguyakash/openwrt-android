@@ -97,6 +97,8 @@ If this app saves you time or helps protect your home network, consider sponsori
 
 **[Sponsor on GitHub](https://github.com/sponsors/codeguyakash)**
 
+<iframe src="https://github.com/sponsors/codeguyakash/button" title="Sponsor codeguyakash" height="32" width="114" style="border: 0; border-radius: 6px;"></iframe>
+
 ## Attribution
 
 - Built for **[OpenWrt](https://github.com/openwrt/openwrt)** (`https://github.com/openwrt/openwrt`).
