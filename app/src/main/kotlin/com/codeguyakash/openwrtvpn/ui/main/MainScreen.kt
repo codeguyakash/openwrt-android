@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -96,9 +97,12 @@ import androidx.navigation3.runtime.NavKey
 import com.codeguyakash.openwrtvpn.R
 import com.codeguyakash.openwrtvpn.data.ClientDevice
 import com.codeguyakash.openwrtvpn.data.DnsConfig
+import com.codeguyakash.openwrtvpn.data.PbrPolicy
 import com.codeguyakash.openwrtvpn.data.PortForward
 import com.codeguyakash.openwrtvpn.data.RouterDashboard
+import com.codeguyakash.openwrtvpn.data.RouterInterface
 import com.codeguyakash.openwrtvpn.data.WifiRadio
+import com.codeguyakash.openwrtvpn.data.WifiScanItem
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -159,13 +163,14 @@ fun MainScreen(
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = if (!state.isNetworkConnected || state.isUnreachable) {
-                                "Offline • ${state.routerIp}"
-                            } else {
-                                "LAN Connected • ${state.routerIp}"
+                            text = when {
+                                state.isProbingRouter -> "Checking OpenWrt • ${state.routerIp}"
+                                !state.isNetworkConnected || state.isOpenWrtDetected == false || state.isUnreachable ->
+                                    "Not connected to OpenWrt • ${state.routerIp}"
+                                else -> "OpenWrt Connected • ${state.routerIp}"
                             },
                             style = MaterialTheme.typography.labelMedium,
-                            color = if (!state.isNetworkConnected || state.isUnreachable) {
+                            color = if (!state.isNetworkConnected || state.isOpenWrtDetected == false || state.isUnreachable) {
                                 MaterialTheme.colorScheme.error
                             } else {
                                 MaterialTheme.colorScheme.primary
@@ -217,6 +222,15 @@ fun MainScreen(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            if (!state.isNetworkConnected || state.isOpenWrtDetected == false || state.isUnreachable) {
+                OpenWrtConnectionWarningCard(
+                    routerIp = state.routerIp,
+                    isNetworkConnected = state.isNetworkConnected,
+                    isChecking = state.isProbingRouter,
+                    onCheckAgain = viewModel::recheckRouterConnection
+                )
+            }
+
             if (!state.isAuthenticated) {
                 RouterLoginCard(
                     state = state,
@@ -248,11 +262,13 @@ fun MainScreen(
                         RouterTab.HOME -> state.dashboard?.let { dash ->
                             HomeTab(
                                 dash = dash,
+                                pbrPolicies = state.pbrPolicies,
                                 isBusy = state.isLoading || state.isBusyAction,
                                 onToggleVpn = {
                                     if (dash.vpn.up) showVpnOffDialog = true
                                     else viewModel.setVpnEnabled(true)
                                 },
+                                onTogglePbrPolicy = viewModel::togglePbrPolicy,
                                 onToggleAdblock = viewModel::setAdblockEnabled,
                                 onReloadAdblock = viewModel::reloadAdblock,
                                 onRenewWan = viewModel::renewWan
@@ -260,28 +276,38 @@ fun MainScreen(
                         }
                         RouterTab.WIFI -> WifiTab(
                             radios = state.wifiRadios,
+                            scanResults = state.wifiScanResults,
                             isBusy = state.isLoading || state.isBusyAction,
-                            onSaveWifi = viewModel::saveWifi
+                            onSaveWifi = viewModel::saveWifi,
+                            onScanWifi = viewModel::scanWifi
                         )
                         RouterTab.NETWORK -> NetworkTab(
                             dnsConfig = state.dnsConfig,
+                            interfaces = state.interfaces,
+                            routes = state.routes,
                             clients = state.clients,
                             portForwards = state.portForwards,
+                            diagOutput = state.diagOutput,
                             clientSearch = state.clientSearch,
                             onClientSearchChange = viewModel::updateClientSearch,
                             isBusy = state.isLoading || state.isBusyAction,
                             onSaveDns = viewModel::saveDns,
                             onTogglePortForward = viewModel::togglePortForward,
+                            onRunDiagnostic = viewModel::runDiagnostic,
                             onCopyText = { label ->
                                 scope.launch { snackbarHostState.showSnackbar("Copied $label") }
                             }
                         )
                         RouterTab.SYSTEM -> SystemTab(
                             logs = state.logs,
+                            processes = state.processes,
+                            crontab = state.crontab,
+                            packages = state.packages,
                             logFilter = state.logFilter,
                             onLogFilterChange = viewModel::updateLogFilter,
                             isBusy = state.isLoading || state.isBusyAction,
                             onRestartService = viewModel::restartService,
+                            onSearchPackages = viewModel::searchPackages,
                             onRebootClick = { showRebootDialog = true },
                             onDisconnect = viewModel::disconnect
                         )
@@ -303,8 +329,10 @@ private fun hasTabContent(state: MainUiState): Boolean = when (state.selectedTab
 @Composable
 private fun HomeTab(
     dash: RouterDashboard,
+    pbrPolicies: List<PbrPolicy>,
     isBusy: Boolean,
     onToggleVpn: () -> Unit,
+    onTogglePbrPolicy: (Int, Boolean) -> Unit,
     onToggleAdblock: (Boolean) -> Unit,
     onReloadAdblock: () -> Unit,
     onRenewWan: () -> Unit
@@ -507,6 +535,41 @@ private fun HomeTab(
             }
         }
     }
+
+    if (pbrPolicies.isNotEmpty()) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+        ) {
+            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Policy Routing (PBR) Rules", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                pbrPolicies.forEachIndexed { idx, policy ->
+                    if (idx > 0) HorizontalDivider()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(policy.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                            val detail = buildString {
+                                append("→ ${policy.iface}")
+                                if (policy.src.isNotBlank()) append(" • src: ${policy.src}")
+                                if (policy.dest.isNotBlank()) append(" • dest: ${policy.dest}")
+                            }
+                            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(
+                            checked = policy.enabled,
+                            onCheckedChange = { onTogglePbrPolicy(policy.index, it) },
+                            enabled = !isBusy
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -532,8 +595,10 @@ private fun MetricTile(
 @Composable
 private fun WifiTab(
     radios: List<WifiRadio>,
+    scanResults: List<WifiScanItem>,
     isBusy: Boolean,
-    onSaveWifi: (iface: String, ssid: String, password: String, enabled: Boolean, hidden: Boolean, channel: String) -> Unit
+    onSaveWifi: (iface: String, ssid: String, password: String, enabled: Boolean, hidden: Boolean, channel: String) -> Unit,
+    onScanWifi: (String) -> Unit
 ) {
     radios.forEach { radio ->
         var ssid by remember(radio.iface, radio.ssid) { mutableStateOf(radio.ssid) }
@@ -624,19 +689,53 @@ private fun WifiTab(
             }
         }
     }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+    ) {
+        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Channel Analysis (Nearby Wi-Fi)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(
+                    onClick = { onScanWifi("radio0") },
+                    enabled = !isBusy,
+                    modifier = Modifier.weight(1f).height(48.dp)
+                ) {
+                    Text("Scan 2.4 GHz")
+                }
+                OutlinedButton(
+                    onClick = { onScanWifi("radio1") },
+                    enabled = !isBusy,
+                    modifier = Modifier.weight(1f).height(48.dp)
+                ) {
+                    Text("Scan 5 GHz")
+                }
+            }
+            scanResults.forEachIndexed { idx, net ->
+                if (idx > 0) HorizontalDivider()
+                InfoRow("${net.ssid} (Ch ${net.channel})", net.signal)
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun NetworkTab(
     dnsConfig: DnsConfig?,
+    interfaces: List<RouterInterface>,
+    routes: List<String>,
     clients: List<ClientDevice>,
     portForwards: List<PortForward>,
+    diagOutput: String,
     clientSearch: String,
     onClientSearchChange: (String) -> Unit,
     isBusy: Boolean,
     onSaveDns: (DnsConfig) -> Unit,
     onTogglePortForward: (Int, Boolean) -> Unit,
+    onRunDiagnostic: (String, String) -> Unit,
     onCopyText: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -780,16 +879,89 @@ private fun NetworkTab(
             }
         }
     }
+
+    if (interfaces.isNotEmpty()) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+        ) {
+            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Interfaces (${interfaces.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                interfaces.forEachIndexed { idx, iface ->
+                    if (idx > 0) HorizontalDivider()
+                    val statusText = if (iface.up) (iface.ip.ifBlank { "UP" }) else "DOWN"
+                    InfoRow("${iface.name} (${iface.proto})", statusText)
+                }
+            }
+        }
+    }
+
+    if (routes.isNotEmpty()) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+        ) {
+            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Routing Table (ip route)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                routes.forEach { r ->
+                    Text(r, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+                }
+            }
+        }
+    }
+
+    var diagHost by remember { mutableStateOf("1.1.1.1") }
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+    ) {
+        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Diagnostics", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            OutlinedTextField(
+                value = diagHost,
+                onValueChange = { diagHost = it },
+                label = { Text("Host or IP (e.g. 1.1.1.1, google.com)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { onRunDiagnostic("ping", diagHost) }, enabled = !isBusy) { Text("Ping") }
+                OutlinedButton(onClick = { onRunDiagnostic("nslookup", diagHost) }, enabled = !isBusy) { Text("NSLookup") }
+                OutlinedButton(onClick = { onRunDiagnostic("traceroute", diagHost) }, enabled = !isBusy) { Text("Traceroute") }
+            }
+            if (diagOutput.isNotBlank()) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = diagOutput,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SystemTab(
     logs: List<String>,
+    processes: List<String>,
+    crontab: List<String>,
+    packages: List<String>,
     logFilter: String,
     onLogFilterChange: (String) -> Unit,
     isBusy: Boolean,
     onRestartService: (String) -> Unit,
+    onSearchPackages: (String) -> Unit,
     onRebootClick: () -> Unit,
     onDisconnect: () -> Unit
 ) {
@@ -858,21 +1030,55 @@ private fun SystemTab(
         base.takeLast(25)
     }
 
+    var sysInspectorTab by remember { mutableStateOf("Logs") }
+    var pkgQuery by remember { mutableStateOf("") }
+
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
     ) {
         Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("System Logs", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text("System Inspector", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("All", "Error", "WireGuard", "Adblock", "Dnsmasq").forEach { filter ->
+                listOf("Logs", "Processes", "Crontab", "Software").forEach { sec ->
                     FilterChip(
-                        selected = logFilter == filter,
-                        onClick = { onLogFilterChange(filter) },
-                        label = { Text(filter) }
+                        selected = sysInspectorTab == sec,
+                        onClick = { sysInspectorTab = sec },
+                        label = { Text(sec) }
                     )
                 }
+            }
+            if (sysInspectorTab == "Logs") {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("All", "Error", "WireGuard", "Adblock", "Dnsmasq").forEach { filter ->
+                        FilterChip(
+                            selected = logFilter == filter,
+                            onClick = { onLogFilterChange(filter) },
+                            label = { Text(filter) }
+                        )
+                    }
+                }
+            }
+            if (sysInspectorTab == "Software") {
+                OutlinedTextField(
+                    value = pkgQuery,
+                    onValueChange = { pkgQuery = it },
+                    label = { Text("Filter packages (e.g. wireguard, adblock)") },
+                    singleLine = true,
+                    trailingIcon = {
+                        IconButton(onClick = { onSearchPackages(pkgQuery) }, enabled = !isBusy) {
+                            Icon(Icons.Rounded.Search, contentDescription = "Search packages")
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            val linesToShow = when (sysInspectorTab) {
+                "Processes" -> processes
+                "Crontab" -> crontab.ifEmpty { listOf("No scheduled cron jobs.") }
+                "Software" -> packages
+                else -> filteredLogs
             }
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -880,10 +1086,10 @@ private fun SystemTab(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (filteredLogs.isEmpty()) {
-                        Text("No matching log lines.", style = MaterialTheme.typography.bodySmall)
+                    if (linesToShow.isEmpty()) {
+                        Text("No entries.", style = MaterialTheme.typography.bodySmall)
                     } else {
-                        filteredLogs.forEach { line ->
+                        linesToShow.forEach { line ->
                             Text(line, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
                         }
                     }
@@ -974,6 +1180,56 @@ private fun RouterLoginCard(
                 } else {
                     Text("Connect")
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OpenWrtConnectionWarningCard(
+    routerIp: String,
+    isNetworkConnected: Boolean,
+    isChecking: Boolean,
+    onCheckAgain: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Warning,
+                    contentDescription = "Warning",
+                    tint = MaterialTheme.colorScheme.onErrorContainer
+                )
+                Text(
+                    text = if (!isNetworkConnected) "Wi-Fi Disconnected" else "OpenWrt Router Not Detected",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onErrorContainer
+                )
+            }
+            Text(
+                text = if (!isNetworkConnected) {
+                    "Please connect to your OpenWrt Wi-Fi network to manage your router."
+                } else {
+                    "Please connect to your OpenWrt router ($routerIp). This network does not respond as an OpenWrt router."
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onErrorContainer
+            )
+            OutlinedButton(
+                onClick = onCheckAgain,
+                enabled = !isChecking,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth().height(48.dp)
+            ) {
+                Text(if (isChecking) "Checking..." else "Check Connection Again")
             }
         }
     }

@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/openwrt-logo.png" alt="OpenWrt Logo" width="280" />
+</p>
+
 # OpenWrt VPN & Router Controller (Android)
 
 [![GitHub Sponsors](https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-ea4aaa?logo=githubsponsors)](https://github.com/sponsors/codeguyakash)
@@ -92,6 +96,11 @@ Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) before
 If this app saves you time or helps protect your home network, consider sponsoring its development:
 
 **[Sponsor on GitHub](https://github.com/sponsors/codeguyakash)**
+
+## Attribution
+
+- Built for **[OpenWrt](https://github.com/openwrt/openwrt)** (`https://github.com/openwrt/openwrt`).
+- OpenWrt® and the OpenWrt logo are trademarks of the OpenWrt project. This is an independent, community-maintained companion app and is not officially affiliated with OpenWrt.
 
 ## License
 

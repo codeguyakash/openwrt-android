@@ -6,11 +6,15 @@ import androidx.lifecycle.viewModelScope
 import com.codeguyakash.openwrtvpn.data.ClientDevice
 import com.codeguyakash.openwrtvpn.data.DnsConfig
 import com.codeguyakash.openwrtvpn.data.OpenWrtRepository
+import com.codeguyakash.openwrtvpn.data.PbrPolicy
 import com.codeguyakash.openwrtvpn.data.PortForward
 import com.codeguyakash.openwrtvpn.data.RouterCredentials
 import com.codeguyakash.openwrtvpn.data.RouterDashboard
+import com.codeguyakash.openwrtvpn.data.RouterInterface
+import com.codeguyakash.openwrtvpn.data.RouterProbeResult
 import com.codeguyakash.openwrtvpn.data.RouterResult
 import com.codeguyakash.openwrtvpn.data.WifiRadio
+import com.codeguyakash.openwrtvpn.data.WifiScanItem
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -35,13 +39,23 @@ data class MainUiState(
     val isNetworkConnected: Boolean = true,
     val isLoading: Boolean = false,
     val isBusyAction: Boolean = false,
+    val isProbingRouter: Boolean = false,
+    val isOpenWrtDetected: Boolean? = null,
     val isUnreachable: Boolean = false,
     val dashboard: RouterDashboard? = null,
+    val pbrPolicies: List<PbrPolicy> = emptyList(),
     val wifiRadios: List<WifiRadio> = emptyList(),
+    val wifiScanResults: List<WifiScanItem> = emptyList(),
     val dnsConfig: DnsConfig? = null,
+    val interfaces: List<RouterInterface> = emptyList(),
+    val routes: List<String> = emptyList(),
     val clients: List<ClientDevice> = emptyList(),
     val portForwards: List<PortForward> = emptyList(),
+    val diagOutput: String = "",
     val logs: List<String> = emptyList(),
+    val processes: List<String> = emptyList(),
+    val crontab: List<String> = emptyList(),
+    val packages: List<String> = emptyList(),
     val clientSearch: String = "",
     val logFilter: String = "All",
     val errorMessage: String? = null,
@@ -72,14 +86,34 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
                 .distinctUntilChanged()
                 .collect { connected ->
                     _uiState.update { it.copy(isNetworkConnected = connected) }
-                    if (connected && _uiState.value.isAuthenticated) {
-                        loadTabData(_uiState.value.selectedTab)
+                    if (connected) {
+                        probeRouterAndRefresh()
+                    } else {
+                        _uiState.update {
+                            it.copy(isOpenWrtDetected = false, isUnreachable = true)
+                        }
                     }
                 }
         }
+    }
 
-        if (hasAuth) {
-            loadTabData(RouterTab.HOME)
+    fun recheckRouterConnection() {
+        viewModelScope.launch { probeRouterAndRefresh() }
+    }
+
+    private suspend fun probeRouterAndRefresh() {
+        _uiState.update { it.copy(isProbingRouter = true) }
+        val probe = repository.probeOpenWrt(_uiState.value.routerIp)
+        val detected = probe == RouterProbeResult.OpenWrtDetected
+        _uiState.update {
+            it.copy(
+                isProbingRouter = false,
+                isOpenWrtDetected = detected,
+                isUnreachable = !detected
+            )
+        }
+        if (detected && _uiState.value.isAuthenticated) {
+            loadTabData(_uiState.value.selectedTab)
         }
     }
 
@@ -126,6 +160,12 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
             when (tab) {
                 RouterTab.HOME -> handleResult(repository.fetchDashboard()) { dash ->
                     _uiState.update { it.copy(isLoading = false, dashboard = dash) }
+                    launch {
+                        val pbrRes = repository.fetchPbrPolicies()
+                        if (pbrRes is RouterResult.Success) {
+                            _uiState.update { it.copy(pbrPolicies = pbrRes.data) }
+                        }
+                    }
                 }
                 RouterTab.WIFI -> handleResult(repository.fetchWifi()) { radios ->
                     _uiState.update { it.copy(isLoading = false, wifiRadios = radios) }
@@ -134,6 +174,8 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
                     val dnsRes = repository.fetchDns()
                     val clientsRes = repository.fetchClients()
                     val pfRes = repository.fetchPortForwards()
+                    val ifRes = repository.fetchInterfaces()
+                    val rtRes = repository.fetchRoutes()
                     if (dnsRes is RouterResult.Error) {
                         applyError(dnsRes)
                     } else if (clientsRes is RouterResult.Error) {
@@ -144,7 +186,9 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
                                 isLoading = false,
                                 dnsConfig = (dnsRes as RouterResult.Success).data,
                                 clients = (clientsRes as RouterResult.Success).data,
-                                portForwards = (pfRes as? RouterResult.Success)?.data ?: emptyList()
+                                portForwards = (pfRes as? RouterResult.Success)?.data ?: emptyList(),
+                                interfaces = (ifRes as? RouterResult.Success)?.data ?: emptyList(),
+                                routes = (rtRes as? RouterResult.Success)?.data ?: emptyList()
                             )
                         }
                     }
@@ -152,6 +196,9 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
                 RouterTab.SYSTEM -> {
                     val dashRes = repository.fetchDashboard()
                     val logsRes = repository.fetchLogs()
+                    val procRes = repository.fetchProcesses()
+                    val cronRes = repository.fetchCrontab()
+                    val pkgRes = repository.fetchPackages()
                     if (dashRes is RouterResult.Error) {
                         applyError(dashRes)
                     } else if (logsRes is RouterResult.Error) {
@@ -161,7 +208,10 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
                             it.copy(
                                 isLoading = false,
                                 dashboard = (dashRes as RouterResult.Success).data,
-                                logs = (logsRes as RouterResult.Success).data
+                                logs = (logsRes as RouterResult.Success).data,
+                                processes = (procRes as? RouterResult.Success)?.data ?: emptyList(),
+                                crontab = (cronRes as? RouterResult.Success)?.data ?: emptyList(),
+                                packages = (pkgRes as? RouterResult.Success)?.data ?: emptyList()
                             )
                         }
                     }
@@ -257,6 +307,51 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
                     )
                 }
             }
+        )
+    }
+
+    fun togglePbrPolicy(index: Int, enabled: Boolean) {
+        runBusyAction(
+            call = { repository.togglePbrPolicy(index, enabled) },
+            onSuccess = {
+                _uiState.update {
+                    it.copy(
+                        pbrPolicies = it.pbrPolicies.map { p ->
+                            if (p.index == index) p.copy(enabled = enabled) else p
+                        },
+                        snackbarMessage = if (enabled) "PBR policy enabled" else "PBR policy disabled"
+                    )
+                }
+            }
+        )
+    }
+
+    fun scanWifi(device: String) {
+        runBusyAction(
+            call = { repository.scanWifi(device) },
+            onSuccess = { list ->
+                _uiState.update {
+                    it.copy(
+                        wifiScanResults = list,
+                        snackbarMessage = "Found ${list.size} nearby networks"
+                    )
+                }
+            }
+        )
+    }
+
+    fun runDiagnostic(tool: String, host: String) {
+        if (host.isBlank()) return
+        runBusyAction(
+            call = { repository.runDiagnostic(tool, host.trim()) },
+            onSuccess = { out -> _uiState.update { it.copy(diagOutput = out) } }
+        )
+    }
+
+    fun searchPackages(query: String) {
+        runBusyAction(
+            call = { repository.fetchPackages(query.trim()) },
+            onSuccess = { list -> _uiState.update { it.copy(packages = list) } }
         )
     }
 

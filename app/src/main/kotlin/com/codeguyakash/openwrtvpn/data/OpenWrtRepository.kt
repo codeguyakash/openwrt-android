@@ -97,6 +97,28 @@ data class PortForward(
     val enabled: Boolean
 )
 
+data class PbrPolicy(
+    val index: Int,
+    val name: String,
+    val iface: String,
+    val src: String,
+    val dest: String,
+    val enabled: Boolean
+)
+
+data class WifiScanItem(
+    val ssid: String,
+    val channel: String,
+    val signal: String
+)
+
+data class RouterInterface(
+    val name: String,
+    val up: Boolean,
+    val proto: String,
+    val ip: String
+)
+
 data class RouterCredentials(
     val routerIp: String = DEFAULT_ROUTER_IP,
     val username: String = DEFAULT_USERNAME,
@@ -107,6 +129,12 @@ data class RouterCredentials(
         const val DEFAULT_ROUTER_IP = "192.168.10.1"
         const val DEFAULT_USERNAME = "root"
     }
+}
+
+sealed interface RouterProbeResult {
+    data object OpenWrtDetected : RouterProbeResult
+    data object NotOpenWrt : RouterProbeResult
+    data object Unreachable : RouterProbeResult
 }
 
 sealed interface RouterResult<out T> {
@@ -154,6 +182,37 @@ class OpenWrtRepository(private val context: Context) {
 
     fun hasSessionOrSavedPassword(): Boolean =
         !sessionToken.isNullOrBlank() || loadCredentials().password.isNotBlank()
+
+    suspend fun probeOpenWrt(routerIp: String): RouterProbeResult = withContext(Dispatchers.IO) {
+        val ip = routerIp.trim()
+        if (ip.isBlank()) return@withContext RouterProbeResult.Unreachable
+        var conn: HttpURLConnection? = null
+        try {
+            conn = (URL("http://$ip/ubus").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 2000
+                readTimeout = 2000
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json")
+            }
+            val probePayload = """{"jsonrpc":"2.0","id":1,"method":"call","params":["00000000000000000000000000000000","session","list",{}]}"""
+            conn.outputStream.use { it.write(probePayload.toByteArray(Charsets.UTF_8)) }
+            val code = conn.responseCode
+            val body = (if (code in 200..299) conn.inputStream else conn.errorStream)
+                ?.bufferedReader()?.use { it.readText() } ?: ""
+            if (body.contains("jsonrpc")) {
+                RouterProbeResult.OpenWrtDetected
+            } else {
+                RouterProbeResult.NotOpenWrt
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: IOException) {
+            RouterProbeResult.Unreachable
+        } finally {
+            conn?.disconnect()
+        }
+    }
 
     fun observeNetworkAvailable(): Flow<Boolean> = callbackFlow {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
@@ -381,6 +440,81 @@ class OpenWrtRepository(private val context: Context) {
 
     suspend fun rebootRouter(): RouterResult<Unit> =
         callApi("reboot", readTimeoutMs = 8000) { }
+
+    suspend fun fetchPbrPolicies(): RouterResult<List<PbrPolicy>> =
+        callApi("pbr_policies", readTimeoutMs = 8000) { json ->
+            val arr = json.getJSONArray("policies")
+            List(arr.length()) { i ->
+                val obj = arr.getJSONObject(i)
+                PbrPolicy(
+                    index = obj.optInt("index", i),
+                    name = obj.optString("name", "Policy $i"),
+                    iface = obj.optString("interface", ""),
+                    src = obj.optString("src", ""),
+                    dest = obj.optString("dest", ""),
+                    enabled = obj.optBoolean("enabled", true)
+                )
+            }
+        }
+
+    suspend fun togglePbrPolicy(index: Int, enabled: Boolean): RouterResult<Unit> =
+        callApi("pbr_toggle", mapOf("index" to index.toString(), "enabled" to enabled.toString()), readTimeoutMs = 15000) { }
+
+    suspend fun scanWifi(device: String): RouterResult<List<WifiScanItem>> =
+        callApi("wifi_scan", mapOf("device" to device), readTimeoutMs = 15000) { json ->
+            val arr = json.getJSONArray("networks")
+            List(arr.length()) { i ->
+                val obj = arr.getJSONObject(i)
+                WifiScanItem(
+                    ssid = obj.optString("ssid", ""),
+                    channel = obj.optString("channel", ""),
+                    signal = obj.optString("signal", "")
+                )
+            }
+        }
+
+    suspend fun fetchInterfaces(): RouterResult<List<RouterInterface>> =
+        callApi("interfaces", readTimeoutMs = 8000) { json ->
+            val arr = json.getJSONArray("interfaces")
+            List(arr.length()) { i ->
+                val obj = arr.getJSONObject(i)
+                RouterInterface(
+                    name = obj.optString("name", ""),
+                    up = obj.optBoolean("up", false),
+                    proto = obj.optString("proto", ""),
+                    ip = obj.optString("ip", "")
+                )
+            }
+        }
+
+    suspend fun fetchRoutes(): RouterResult<List<String>> =
+        callApi("routes", readTimeoutMs = 8000) { json ->
+            val arr = json.getJSONArray("routes")
+            List(arr.length()) { i -> arr.optString(i, "") }
+        }
+
+    suspend fun runDiagnostic(tool: String, host: String): RouterResult<String> =
+        callApi("diag", mapOf("tool" to tool, "host" to host), readTimeoutMs = 20000) { json ->
+            json.optString("output", "")
+        }
+
+    suspend fun fetchProcesses(): RouterResult<List<String>> =
+        callApi("processes", readTimeoutMs = 8000) { json ->
+            val arr = json.getJSONArray("lines")
+            List(arr.length()) { i -> arr.optString(i, "") }
+        }
+
+    suspend fun fetchCrontab(): RouterResult<List<String>> =
+        callApi("crontab", readTimeoutMs = 8000) { json ->
+            val arr = json.getJSONArray("lines")
+            List(arr.length()) { i -> arr.optString(i, "") }
+        }
+
+    suspend fun fetchPackages(query: String = ""): RouterResult<List<String>> =
+        callApi("packages", mapOf("q" to query), readTimeoutMs = 10000) { json ->
+            val arr = json.getJSONArray("packages")
+            List(arr.length()) { i -> arr.optString(i, "") }
+        }
 
     private fun parseDashboard(json: JSONObject): RouterDashboard {
         val sys = json.getJSONObject("system")

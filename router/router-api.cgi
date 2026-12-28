@@ -317,6 +317,136 @@ EOF
     (sleep 1; reboot) >/dev/null 2>&1 &
     send_json "200 OK" '{"ok":true}'
     ;;
+  pbr_policies)
+    PBR_LIST=""
+    IDX=0
+    while uci -q get pbr.@policy[$IDX] >/dev/null 2>&1; do
+      NAME="$(uci -q get pbr.@policy[$IDX].name 2>/dev/null || echo "Policy $IDX")"
+      IFACE="$(uci -q get pbr.@policy[$IDX].interface 2>/dev/null || echo '')"
+      SRC="$(uci -q get pbr.@policy[$IDX].src_addr 2>/dev/null || echo '')"
+      DEST="$(uci -q get pbr.@policy[$IDX].dest_addr 2>/dev/null || echo '')"
+      EN_VAL="$(uci -q get pbr.@policy[$IDX].enabled 2>/dev/null || echo '1')"
+      EN="true"; [ "$EN_VAL" = "0" ] && EN="false"
+      ITEM="{\"index\":$IDX,\"name\":\"$(json_str "$NAME")\",\"interface\":\"$(json_str "$IFACE")\",\"src\":\"$(json_str "$SRC")\",\"dest\":\"$(json_str "$DEST")\",\"enabled\":$EN}"
+      if [ -z "$PBR_LIST" ]; then PBR_LIST="$ITEM"; else PBR_LIST="${PBR_LIST},${ITEM}"; fi
+      IDX=$((IDX + 1))
+    done
+    send_json "200 OK" "{\"ok\":true,\"policies\":[${PBR_LIST}]}"
+    ;;
+  pbr_toggle)
+    IDX="$(get_param index)"
+    EN="$(get_param enabled)"
+    if ! printf '%s' "$IDX" | grep -Eq '^[0-9]+$' || ! uci -q get pbr.@policy[$IDX] >/dev/null 2>&1; then
+      send_json "400 Bad Request" '{"ok":false,"error":"Invalid PBR policy index"}'
+      exit 0
+    fi
+    if [ "$EN" = "true" ] || [ "$EN" = "1" ]; then
+      uci set pbr.@policy[$IDX].enabled="1"
+    else
+      uci set pbr.@policy[$IDX].enabled="0"
+    fi
+    uci commit pbr
+    /etc/init.d/pbr restart >/dev/null 2>&1 || true
+    send_json "200 OK" '{"ok":true}'
+    ;;
+  wifi_scan)
+    DEV="$(get_param device)"
+    [ -z "$DEV" ] && DEV="phy1-ap0"
+    case "$DEV" in
+      radio0) DEV="phy0-ap0" ;;
+      radio1) DEV="phy1-ap0" ;;
+    esac
+    SCAN_OUT="$(iwinfo "$DEV" scan 2>/dev/null | awk '
+      /ESSID:/ { gsub(/.*ESSID: "/, ""); gsub(/"$/, ""); essid=$0 }
+      /Channel:/ { match($0, /Channel: [0-9]+/); ch=substr($0, RSTART+9, RLENGTH-9) }
+      /Signal:/ { match($0, /Signal: -?[0-9]+/); sig=substr($0, RSTART+8, RLENGTH-8); if (essid != "") printf "{\"ssid\":\"%s\",\"channel\":\"%s\",\"signal\":\"%s dBm\"}\n", essid, ch, sig; essid="" }
+    ' | head -n 15)"
+    LIST=""
+    while IFS= read -r item; do
+      [ -z "$item" ] && continue
+      if [ -z "$LIST" ]; then LIST="$item"; else LIST="${LIST},${item}"; fi
+    done <<EOF
+$SCAN_OUT
+EOF
+    send_json "200 OK" "{\"ok\":true,\"networks\":[${LIST}]}"
+    ;;
+  interfaces)
+    IF_OUT="$(ubus call network.interface dump 2>/dev/null | jsonfilter -e '@.interface[*].interface' 2>/dev/null || true)"
+    LIST=""
+    for name in $IF_OUT; do
+      ST="$(ifstatus "$name" 2>/dev/null || echo '{}')"
+      UP="$(printf '%s' "$ST" | jsonfilter -e '@.up' 2>/dev/null || echo 'false')"
+      PROTO="$(printf '%s' "$ST" | jsonfilter -e '@.proto' 2>/dev/null || echo '')"
+      IP="$(printf '%s' "$ST" | jsonfilter -e '@["ipv4-address"][0].address' 2>/dev/null || echo '')"
+      ITEM="{\"name\":\"$(json_str "$name")\",\"up\":${UP:-false},\"proto\":\"$(json_str "$PROTO")\",\"ip\":\"$(json_str "$IP")\"}"
+      if [ -z "$LIST" ]; then LIST="$ITEM"; else LIST="${LIST},${ITEM}"; fi
+    done
+    send_json "200 OK" "{\"ok\":true,\"interfaces\":[${LIST}]}"
+    ;;
+  routes)
+    LINES=""
+    while IFS= read -r line; do
+      [ -z "$line" ] && continue
+      ITEM="\"$(json_str "$line")\""
+      if [ -z "$LINES" ]; then LINES="$ITEM"; else LINES="${LINES},${ITEM}"; fi
+    done <<EOF
+$(ip route 2>/dev/null)
+EOF
+    send_json "200 OK" "{\"ok\":true,\"routes\":[${LINES}]}"
+    ;;
+  diag)
+    TOOL="$(get_param tool)"
+    HOST="$(get_param host)"
+    if [ -z "$HOST" ] || [ -n "$(printf '%s' "$HOST" | tr -d 'a-zA-Z0-9.-')" ]; then
+      send_json "400 Bad Request" '{"ok":false,"error":"Invalid host"}'
+      exit 0
+    fi
+    case "$TOOL" in
+      ping) OUT="$(ping -c 3 -W 2 "$HOST" 2>&1 || true)" ;;
+      nslookup) OUT="$(nslookup "$HOST" 2>&1 || true)" ;;
+      traceroute) OUT="$(traceroute -m 8 -w 2 "$HOST" 2>&1 || true)" ;;
+      *) send_json "400 Bad Request" '{"ok":false,"error":"Invalid tool"}'; exit 0 ;;
+    esac
+    send_json "200 OK" "{\"ok\":true,\"output\":\"$(json_str "$OUT")\"}"
+    ;;
+  processes)
+    LINES=""
+    while IFS= read -r line; do
+      [ -z "$line" ] && continue
+      ITEM="\"$(json_str "$line")\""
+      if [ -z "$LINES" ]; then LINES="$ITEM"; else LINES="${LINES},${ITEM}"; fi
+    done <<EOF
+$(ps w 2>/dev/null | head -n 25)
+EOF
+    send_json "200 OK" "{\"ok\":true,\"lines\":[${LINES}]}"
+    ;;
+  crontab)
+    LINES=""
+    if [ -f /etc/crontabs/root ]; then
+      while IFS= read -r line; do
+        [ -z "$line" ] && continue
+        ITEM="\"$(json_str "$line")\""
+        if [ -z "$LINES" ]; then LINES="$ITEM"; else LINES="${LINES},${ITEM}"; fi
+      done < /etc/crontabs/root
+    fi
+    send_json "200 OK" "{\"ok\":true,\"lines\":[${LINES}]}"
+    ;;
+  packages)
+    Q="$(get_param q)"
+    LINES=""
+    while IFS= read -r line; do
+      [ -z "$line" ] && continue
+      ITEM="\"$(json_str "$line")\""
+      if [ -z "$LINES" ]; then LINES="$ITEM"; else LINES="${LINES},${ITEM}"; fi
+    done <<EOF
+$(apk list --installed 2>/dev/null | awk '{print $1}' | grep -i "${Q:-}" | head -n 30)
+EOF
+    send_json "200 OK" "{\"ok\":true,\"packages\":[${LINES}]}"
+    ;;
+  reboot)
+    (sleep 1; reboot) >/dev/null 2>&1 &
+    send_json "200 OK" '{"ok":true}'
+    ;;
   *)
     send_json "400 Bad Request" '{"ok":false,"error":"Unknown action"}'
     ;;
