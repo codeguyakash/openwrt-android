@@ -89,9 +89,14 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
     init {
         val creds = repository.loadCredentials()
         val hasAuth = repository.hasSessionOrSavedPassword()
+        val initialIp = if (!hasAuth) {
+            repository.getCurrentGatewayIp() ?: creds.routerIp
+        } else {
+            creds.routerIp
+        }
         _uiState.update {
             it.copy(
-                routerIp = creds.routerIp,
+                routerIp = initialIp,
                 username = creds.username,
                 password = creds.password,
                 rememberCredentials = creds.rememberCredentials,
@@ -124,13 +129,18 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
             _uiState.update { it.copy(isDetectingIp = true, errorMessage = null) }
             val detectedIp = repository.autoDetectRouterIp()
             if (detectedIp != null) {
+                val isOpenWrt = repository.probeOpenWrt(detectedIp) == RouterProbeResult.OpenWrtDetected
                 _uiState.update {
                     it.copy(
                         routerIp = detectedIp,
                         isDetectingIp = false,
-                        isOpenWrtDetected = true,
-                        isUnreachable = false,
-                        snackbarMessage = "Detected OpenWrt at $detectedIp"
+                        isOpenWrtDetected = isOpenWrt,
+                        isUnreachable = !isOpenWrt,
+                        snackbarMessage = if (isOpenWrt) {
+                            "Detected OpenWrt at $detectedIp"
+                        } else {
+                            "Gateway IP $detectedIp (not OpenWrt)"
+                        }
                     )
                 }
             } else {
@@ -139,7 +149,7 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
                         isDetectingIp = false,
                         isOpenWrtDetected = false,
                         isUnreachable = true,
-                        errorMessage = "No OpenWrt router detected on current Wi-Fi."
+                        errorMessage = "No router gateway IP detected on current network."
                     )
                 }
             }
@@ -147,6 +157,11 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     private suspend fun probeRouterAndRefresh() {
+        if (!_uiState.value.isAuthenticated) {
+            repository.getCurrentGatewayIp()?.let { gw ->
+                _uiState.update { it.copy(routerIp = gw) }
+            }
+        }
         _uiState.update { it.copy(isProbingRouter = true) }
         val probe = repository.probeOpenWrt(_uiState.value.routerIp)
         val detected = probe == RouterProbeResult.OpenWrtDetected

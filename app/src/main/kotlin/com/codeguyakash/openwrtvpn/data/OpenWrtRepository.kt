@@ -204,19 +204,21 @@ class OpenWrtRepository(private val context: Context) {
     fun hasSessionOrSavedPassword(): Boolean =
         !sessionToken.isNullOrBlank() || loadCredentials().password.isNotBlank()
 
-    suspend fun autoDetectRouterIp(): String? = withContext(Dispatchers.IO) {
+    fun getCurrentGatewayIp(): String? {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val linkProps = cm.activeNetwork?.let { cm.getLinkProperties(it) }
-        val gatewayIp = linkProps?.routes
-            ?.firstOrNull { it.isDefaultRoute && it.gateway is Inet4Address }
+        val linkProps = cm.activeNetwork?.let { cm.getLinkProperties(it) } ?: return null
+        return linkProps.routes
+            .firstOrNull { it.isDefaultRoute && it.gateway is Inet4Address }
             ?.gateway
             ?.hostAddress
+    }
 
-        val candidates = buildList {
-            if (!gatewayIp.isNullOrBlank()) add(gatewayIp)
-            addAll(listOf("192.168.10.1", "192.168.1.1", "192.168.8.1", "10.0.0.1"))
-        }.distinct()
-
+    suspend fun autoDetectRouterIp(): String? = withContext(Dispatchers.IO) {
+        val gatewayIp = getCurrentGatewayIp()
+        if (!gatewayIp.isNullOrBlank()) {
+            return@withContext gatewayIp
+        }
+        val candidates = listOf("192.168.10.1", "192.168.1.1", "192.168.8.1", "10.0.0.1")
         candidates.firstOrNull { ip -> probeOpenWrt(ip) == RouterProbeResult.OpenWrtDetected }
     }
 
