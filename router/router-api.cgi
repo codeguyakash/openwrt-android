@@ -269,11 +269,76 @@ case "$ACTION" in
         CONNS="$(printf '%s' "$STATS" | awk '{print $1}')"
         TXB="$(printf '%s' "$STATS" | awk '{print $2}')"
         RXB="$(printf '%s' "$STATS" | awk '{print $3}')"
-        ITEM="{\"ip\":\"$(json_str "$ip")\",\"mac\":\"$(json_str "$mac")\",\"hostname\":\"$(json_str "$host")\",\"conns\":${CONNS:-0},\"tx_bytes\":${TXB:-0},\"rx_bytes\":${RXB:-0}}"
+        MAC_KEY="$(printf '%s' "$mac" | tr -d ':' | tr 'A-F' 'a-f')"
+        BLK="false"; uci -q get firewall.blk_${MAC_KEY} >/dev/null 2>&1 && BLK="true"
+        VPN_BYP="false"; uci -q get pbr.bypass_${MAC_KEY} >/dev/null 2>&1 && VPN_BYP="true"
+        ADB_BYP="false"; uci -q get firewall.noadb_${MAC_KEY} >/dev/null 2>&1 && ADB_BYP="true"
+        ITEM="{\"ip\":\"$(json_str "$ip")\",\"mac\":\"$(json_str "$mac")\",\"hostname\":\"$(json_str "$host")\",\"conns\":${CONNS:-0},\"tx_bytes\":${TXB:-0},\"rx_bytes\":${RXB:-0},\"blocked\":${BLK},\"vpn_bypass\":${VPN_BYP},\"adblock_bypass\":${ADB_BYP}}"
         if [ -z "$LIST" ]; then LIST="$ITEM"; else LIST="${LIST},${ITEM}"; fi
       done < /tmp/dhcp.leases
     fi
     send_json "200 OK" "{\"ok\":true,\"clients\":[${LIST}]}"
+    ;;
+  device_control)
+    MAC="$(get_param mac | tr 'A-F' 'a-f')"
+    IP="$(get_param ip)"
+    BLK="$(get_param blocked)"
+    VPN_BYP="$(get_param vpn_bypass)"
+    ADB_BYP="$(get_param adblock_bypass)"
+    MAC_KEY="$(printf '%s' "$MAC" | tr -d ':')"
+    if [ -z "$MAC_KEY" ] || [ -n "$(printf '%s' "$MAC_KEY" | tr -d '0-9a-f')" ] || [ -z "$IP" ] || [ -n "$(printf '%s' "$IP" | tr -d '0-9.')" ]; then
+      send_json "400 Bad Request" '{"ok":false,"error":"Invalid MAC or IP"}'
+      exit 0
+    fi
+    if [ "$BLK" = "true" ]; then
+      uci set firewall.blk_${MAC_KEY}=rule
+      uci set firewall.blk_${MAC_KEY}.name="Block-${MAC_KEY}"
+      uci set firewall.blk_${MAC_KEY}.src="lan"
+      uci set firewall.blk_${MAC_KEY}.dest="*"
+      uci set firewall.blk_${MAC_KEY}.src_mac="$MAC"
+      uci set firewall.blk_${MAC_KEY}.target="DROP"
+    else
+      uci -q delete firewall.blk_${MAC_KEY} || true
+    fi
+    if [ "$VPN_BYP" = "true" ]; then
+      uci set pbr.bypass_${MAC_KEY}=policy
+      uci set pbr.bypass_${MAC_KEY}.name="BypassVPN-${MAC_KEY}"
+      uci set pbr.bypass_${MAC_KEY}.src_addr="$IP"
+      uci set pbr.bypass_${MAC_KEY}.interface="wan"
+      uci set pbr.bypass_${MAC_KEY}.enabled="1"
+      uci -q reorder pbr.lan_proton=99 || true
+      uci set firewall.wan_${MAC_KEY}=rule
+      uci set firewall.wan_${MAC_KEY}.name="AllowWAN-${MAC_KEY}"
+      uci set firewall.wan_${MAC_KEY}.src="lan"
+      uci set firewall.wan_${MAC_KEY}.dest="wan"
+      uci set firewall.wan_${MAC_KEY}.src_mac="$MAC"
+      uci set firewall.wan_${MAC_KEY}.target="ACCEPT"
+    else
+      uci -q delete pbr.bypass_${MAC_KEY} || true
+      uci -q delete firewall.wan_${MAC_KEY} || true
+    fi
+    if [ "$ADB_BYP" = "true" ]; then
+      BYPASS_DNS="1.1.1.1"
+      ifstatus "$WG_IFACE" 2>/dev/null | grep -q '"up": true' && [ "$VPN_BYP" != "true" ] && BYPASS_DNS="10.2.0.1"
+      uci set firewall.noadb_${MAC_KEY}=redirect
+      uci set firewall.noadb_${MAC_KEY}.name="BypassAdblock-${MAC_KEY}"
+      uci set firewall.noadb_${MAC_KEY}.src="lan"
+      uci set firewall.noadb_${MAC_KEY}.src_mac="$MAC"
+      uci set firewall.noadb_${MAC_KEY}.src_dport="53"
+      uci set firewall.noadb_${MAC_KEY}.dest_ip="$BYPASS_DNS"
+      uci set firewall.noadb_${MAC_KEY}.dest_port="53"
+      uci set firewall.noadb_${MAC_KEY}.proto="tcp udp"
+      uci set firewall.noadb_${MAC_KEY}.target="DNAT"
+      uci set firewall.noadb_${MAC_KEY}.family="ipv4"
+      uci -q reorder firewall.noadb_${MAC_KEY}=0 || true
+    else
+      uci -q delete firewall.noadb_${MAC_KEY} || true
+    fi
+    uci commit firewall
+    uci commit pbr
+    /etc/init.d/firewall reload >/dev/null 2>&1 || true
+    /etc/init.d/pbr restart >/dev/null 2>&1 || true
+    send_json "200 OK" '{"ok":true}'
     ;;
   client_connections)
     TIP="$(get_param ip)"

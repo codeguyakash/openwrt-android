@@ -146,11 +146,31 @@ fun MainScreen(
     }
 
     if (state.selectedClient != null) {
+        val dev = state.selectedClient!!
         ClientActivityDialog(
-            client = state.selectedClient!!,
+            client = dev,
             connections = state.clientConnections,
             isLoading = state.isLoadingClientConns,
-            onRefresh = { viewModel.inspectClient(state.selectedClient!!) },
+            isBusy = state.isBusyAction,
+            onToggleBlock = { shouldBlock ->
+                if (shouldBlock) {
+                    pendingConfirm = PendingConfirm(
+                        title = "Block ${dev.hostname}?",
+                        body = "${dev.hostname} (${dev.ip}) will lose all internet and LAN forwarding access.",
+                        confirmLabel = "Block",
+                        onConfirm = { viewModel.updateDeviceControl(dev, true, dev.vpnBypass, dev.adblockBypass) }
+                    )
+                } else {
+                    viewModel.updateDeviceControl(dev, false, dev.vpnBypass, dev.adblockBypass)
+                }
+            },
+            onToggleVpn = { useVpn ->
+                viewModel.updateDeviceControl(dev, dev.blocked, !useVpn, dev.adblockBypass)
+            },
+            onToggleAdblock = { useAdblock ->
+                viewModel.updateDeviceControl(dev, dev.blocked, dev.vpnBypass, !useAdblock)
+            },
+            onRefresh = { viewModel.inspectClient(dev) },
             onDismiss = viewModel::dismissClientInspect
         )
     }
@@ -257,6 +277,7 @@ fun MainScreen(
                 RouterLoginCard(
                     state = state,
                     onIpChange = viewModel::updateRouterIp,
+                    onAutoDetectIp = viewModel::autoDetectRouterIp,
                     onUsernameChange = viewModel::updateUsername,
                     onPasswordChange = viewModel::updatePassword,
                     onRememberChange = viewModel::updateRememberCredentials,
@@ -966,10 +987,20 @@ private fun NetworkTab(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            val badges = buildList {
+                                if (client.blocked) add("BLOCKED")
+                                if (client.vpnBypass) add("Direct WAN")
+                                if (client.adblockBypass) add("No Adblock")
+                            }.joinToString(" • ")
+                            val sub = if (badges.isNotBlank()) {
+                                "$badges  •  ${client.conns} active"
+                            } else {
+                                "${client.conns} active • ↓ ${formatBytes(client.rxBytes)}  ↑ ${formatBytes(client.txBytes)}"
+                            }
                             Text(
-                                "${client.conns} active • ↓ ${formatBytes(client.rxBytes)}  ↑ ${formatBytes(client.txBytes)} (Tap for details)",
+                                sub,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary
+                                color = if (client.blocked) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
                             )
                         }
                         IconButton(onClick = {
@@ -1242,6 +1273,7 @@ private fun InfoRow(label: String, value: String) {
 private fun RouterLoginCard(
     state: MainUiState,
     onIpChange: (String) -> Unit,
+    onAutoDetectIp: () -> Unit,
     onUsernameChange: (String) -> Unit,
     onPasswordChange: (String) -> Unit,
     onRememberChange: (Boolean) -> Unit,
@@ -1259,7 +1291,18 @@ private fun RouterLoginCard(
                 Icon(Icons.Rounded.Router, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
                 Text("OpenWrt Router Login", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             }
-            OutlinedTextField(value = state.routerIp, onValueChange = onIpChange, label = { Text("Router IP") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(
+                value = state.routerIp,
+                onValueChange = onIpChange,
+                label = { Text("Router IP") },
+                singleLine = true,
+                trailingIcon = {
+                    TextButton(onClick = onAutoDetectIp, enabled = !state.isDetectingIp && !state.isLoading) {
+                        Text(if (state.isDetectingIp) "..." else "Auto")
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
             OutlinedTextField(value = state.username, onValueChange = onUsernameChange, label = { Text("Username") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(
                 value = state.password,
@@ -1371,6 +1414,10 @@ private fun ClientActivityDialog(
     client: ClientDevice,
     connections: List<ClientConnection>,
     isLoading: Boolean,
+    isBusy: Boolean,
+    onToggleBlock: (Boolean) -> Unit,
+    onToggleVpn: (Boolean) -> Unit,
+    onToggleAdblock: (Boolean) -> Unit,
     onRefresh: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -1382,12 +1429,30 @@ private fun ClientActivityDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                ToggleRow(
+                    label = if (client.blocked) "Internet Blocked" else "Internet Allowed",
+                    checked = !client.blocked,
+                    enabled = !isBusy,
+                    onCheckedChange = { allowed -> onToggleBlock(!allowed) }
+                )
+                ToggleRow(
+                    label = if (client.vpnBypass) "VPN: Direct WAN" else "VPN: Proton Active",
+                    checked = !client.vpnBypass,
+                    enabled = !isBusy && !client.blocked,
+                    onCheckedChange = onToggleVpn
+                )
+                ToggleRow(
+                    label = if (client.adblockBypass) "Adblock: Bypassed" else "Adblock: Active",
+                    checked = !client.adblockBypass,
+                    enabled = !isBusy && !client.blocked,
+                    onCheckedChange = onToggleAdblock
+                )
+                HorizontalDivider()
                 Text(
                     "Active: ${client.conns} • ↓ ${formatBytes(client.rxBytes)}  ↑ ${formatBytes(client.txBytes)}",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary
                 )
-                HorizontalDivider()
                 when {
                     isLoading -> CircularProgressIndicator(modifier = Modifier.size(24.dp))
                     connections.isEmpty() -> Text("No active connections.", style = MaterialTheme.typography.bodySmall)
@@ -1403,7 +1468,7 @@ private fun ClientActivityDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onRefresh, enabled = !isLoading) { Text("Refresh") }
+            TextButton(onClick = onRefresh, enabled = !isLoading && !isBusy) { Text("Refresh") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Close") }

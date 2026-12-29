@@ -50,6 +50,7 @@ data class MainUiState(
     val isLoading: Boolean = false,
     val isBusyAction: Boolean = false,
     val isProbingRouter: Boolean = false,
+    val isDetectingIp: Boolean = false,
     val isOpenWrtDetected: Boolean? = null,
     val isUnreachable: Boolean = false,
     val dashboard: RouterDashboard? = null,
@@ -116,6 +117,33 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
 
     fun recheckRouterConnection() {
         viewModelScope.launch { probeRouterAndRefresh() }
+    }
+
+    fun autoDetectRouterIp() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isDetectingIp = true, errorMessage = null) }
+            val detectedIp = repository.autoDetectRouterIp()
+            if (detectedIp != null) {
+                _uiState.update {
+                    it.copy(
+                        routerIp = detectedIp,
+                        isDetectingIp = false,
+                        isOpenWrtDetected = true,
+                        isUnreachable = false,
+                        snackbarMessage = "Detected OpenWrt at $detectedIp"
+                    )
+                }
+            } else {
+                _uiState.update {
+                    it.copy(
+                        isDetectingIp = false,
+                        isOpenWrtDetected = false,
+                        isUnreachable = true,
+                        errorMessage = "No OpenWrt router detected on current Wi-Fi."
+                    )
+                }
+            }
+        }
     }
 
     private suspend fun probeRouterAndRefresh() {
@@ -389,6 +417,27 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
 
     fun dismissClientInspect() {
         _uiState.update { it.copy(selectedClient = null, clientConnections = emptyList(), isLoadingClientConns = false) }
+    }
+
+    fun updateDeviceControl(
+        client: ClientDevice,
+        blocked: Boolean,
+        vpnBypass: Boolean,
+        adblockBypass: Boolean
+    ) {
+        runBusyAction(
+            call = { repository.updateDeviceControl(client.mac, client.ip, blocked, vpnBypass, adblockBypass) },
+            onSuccess = {
+                val updated = client.copy(blocked = blocked, vpnBypass = vpnBypass, adblockBypass = adblockBypass)
+                _uiState.update { state ->
+                    state.copy(
+                        selectedClient = updated,
+                        clients = state.clients.map { if (it.mac == client.mac) updated else it },
+                        snackbarMessage = "Updated rules for ${client.hostname}"
+                    )
+                }
+            }
+        )
     }
 
     fun startSpeedTest() {

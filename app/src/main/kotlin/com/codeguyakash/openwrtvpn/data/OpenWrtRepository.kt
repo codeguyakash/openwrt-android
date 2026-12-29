@@ -16,6 +16,7 @@ import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.Inet4Address
 import java.net.URL
 import java.net.URLEncoder
 
@@ -93,7 +94,10 @@ data class ClientDevice(
     val hostname: String,
     val conns: Int = 0,
     val txBytes: Long = 0,
-    val rxBytes: Long = 0
+    val rxBytes: Long = 0,
+    val blocked: Boolean = false,
+    val vpnBypass: Boolean = false,
+    val adblockBypass: Boolean = false
 )
 
 data class ClientConnection(
@@ -199,6 +203,22 @@ class OpenWrtRepository(private val context: Context) {
 
     fun hasSessionOrSavedPassword(): Boolean =
         !sessionToken.isNullOrBlank() || loadCredentials().password.isNotBlank()
+
+    suspend fun autoDetectRouterIp(): String? = withContext(Dispatchers.IO) {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val linkProps = cm.activeNetwork?.let { cm.getLinkProperties(it) }
+        val gatewayIp = linkProps?.routes
+            ?.firstOrNull { it.isDefaultRoute && it.gateway is Inet4Address }
+            ?.gateway
+            ?.hostAddress
+
+        val candidates = buildList {
+            if (!gatewayIp.isNullOrBlank()) add(gatewayIp)
+            addAll(listOf("192.168.10.1", "192.168.1.1", "192.168.8.1", "10.0.0.1"))
+        }.distinct()
+
+        candidates.firstOrNull { ip -> probeOpenWrt(ip) == RouterProbeResult.OpenWrtDetected }
+    }
 
     suspend fun probeOpenWrt(routerIp: String): RouterProbeResult = withContext(Dispatchers.IO) {
         val ip = routerIp.trim()
@@ -417,10 +437,31 @@ class OpenWrtRepository(private val context: Context) {
                     hostname = obj.optString("hostname", "Unknown"),
                     conns = obj.optInt("conns", 0),
                     txBytes = obj.optLong("tx_bytes", 0),
-                    rxBytes = obj.optLong("rx_bytes", 0)
+                    rxBytes = obj.optLong("rx_bytes", 0),
+                    blocked = obj.optBoolean("blocked", false),
+                    vpnBypass = obj.optBoolean("vpn_bypass", false),
+                    adblockBypass = obj.optBoolean("adblock_bypass", false)
                 )
             }
         }
+
+    suspend fun updateDeviceControl(
+        mac: String,
+        ip: String,
+        blocked: Boolean,
+        vpnBypass: Boolean,
+        adblockBypass: Boolean
+    ): RouterResult<Unit> = callApi(
+        action = "device_control",
+        params = mapOf(
+            "mac" to mac,
+            "ip" to ip,
+            "blocked" to blocked.toString(),
+            "vpn_bypass" to vpnBypass.toString(),
+            "adblock_bypass" to adblockBypass.toString()
+        ),
+        readTimeoutMs = 20000
+    ) { }
 
     suspend fun fetchClientConnections(ip: String): RouterResult<List<ClientConnection>> =
         callApi("client_connections", mapOf("ip" to ip), readTimeoutMs = 8000) { json ->
