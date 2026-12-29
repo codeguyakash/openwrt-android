@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Router
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -107,7 +108,15 @@ import com.codeguyakash.openwrtvpn.data.RouterInterface
 import com.codeguyakash.openwrtvpn.data.WifiRadio
 import com.codeguyakash.openwrtvpn.data.WifiScanItem
 import com.codeguyakash.openwrtvpn.ui.about.AboutScreen
+import com.codeguyakash.openwrtvpn.ui.speed.SpeedTestScreen
 import kotlinx.coroutines.launch
+
+private data class PendingConfirm(
+    val title: String,
+    val body: String,
+    val confirmLabel: String,
+    val onConfirm: () -> Unit
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -119,8 +128,7 @@ fun MainScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    var showVpnOffDialog by remember { mutableStateOf(false) }
-    var showRebootDialog by remember { mutableStateOf(false) }
+    var pendingConfirm by remember { mutableStateOf<PendingConfirm?>(null) }
     var showAbout by remember { mutableStateOf(false) }
 
     if (showAbout) {
@@ -147,29 +155,16 @@ fun MainScreen(
         )
     }
 
-    if (showVpnOffDialog) {
+    pendingConfirm?.let { confirm ->
         ConfirmDialog(
-            title = "Turn off Proton VPN?",
-            body = "All Wi-Fi & LAN traffic will switch to direct ISP WAN and the Kill Switch will be disabled.",
-            confirmLabel = "Turn Off",
+            title = confirm.title,
+            body = confirm.body,
+            confirmLabel = confirm.confirmLabel,
             onConfirm = {
-                showVpnOffDialog = false
-                viewModel.setVpnEnabled(false)
+                pendingConfirm = null
+                confirm.onConfirm()
             },
-            onDismiss = { showVpnOffDialog = false }
-        )
-    }
-
-    if (showRebootDialog) {
-        ConfirmDialog(
-            title = "Reboot OpenWrt Router?",
-            body = "Wi-Fi and internet will disconnect for ~45 seconds while the router restarts.",
-            confirmLabel = "Reboot",
-            onConfirm = {
-                showRebootDialog = false
-                viewModel.rebootRouter()
-            },
-            onDismiss = { showRebootDialog = false }
+            onDismiss = { pendingConfirm = null }
         )
     }
 
@@ -226,6 +221,7 @@ fun MainScreen(
                         val icon = when (tab) {
                             RouterTab.HOME -> Icons.Rounded.Home
                             RouterTab.WIFI -> Icons.Rounded.Wifi
+                            RouterTab.SPEED -> Icons.Rounded.Speed
                             RouterTab.NETWORK -> Icons.Rounded.Public
                             RouterTab.SYSTEM -> Icons.Rounded.Tune
                         }
@@ -291,11 +287,42 @@ fun MainScreen(
                                 pbrPolicies = state.pbrPolicies,
                                 isBusy = state.isLoading || state.isBusyAction,
                                 onToggleVpn = {
-                                    if (dash.vpn.up) showVpnOffDialog = true
-                                    else viewModel.setVpnEnabled(true)
+                                    if (dash.vpn.up) {
+                                        pendingConfirm = PendingConfirm(
+                                            title = "Turn off Proton VPN?",
+                                            body = "All Wi-Fi & LAN traffic will switch to direct ISP WAN and the Kill Switch will be disabled.",
+                                            confirmLabel = "Turn Off",
+                                            onConfirm = { viewModel.setVpnEnabled(false) }
+                                        )
+                                    } else {
+                                        viewModel.setVpnEnabled(true)
+                                    }
                                 },
-                                onTogglePbrPolicy = viewModel::togglePbrPolicy,
-                                onToggleAdblock = viewModel::setAdblockEnabled,
+                                onTogglePbrPolicy = { idx, enabled ->
+                                    if (!enabled) {
+                                        val name = state.pbrPolicies.firstOrNull { it.index == idx }?.name ?: "PBR rule"
+                                        pendingConfirm = PendingConfirm(
+                                            title = "Disable PBR rule?",
+                                            body = "\"$name\" will stop routing matching traffic.",
+                                            confirmLabel = "Disable",
+                                            onConfirm = { viewModel.togglePbrPolicy(idx, false) }
+                                        )
+                                    } else {
+                                        viewModel.togglePbrPolicy(idx, true)
+                                    }
+                                },
+                                onToggleAdblock = { enabled ->
+                                    if (!enabled) {
+                                        pendingConfirm = PendingConfirm(
+                                            title = "Turn off Adblock?",
+                                            body = "DNS-level ad and tracker blocking will be disabled for all LAN devices.",
+                                            confirmLabel = "Turn Off",
+                                            onConfirm = { viewModel.setAdblockEnabled(false) }
+                                        )
+                                    } else {
+                                        viewModel.setAdblockEnabled(true)
+                                    }
+                                },
                                 onReloadAdblock = viewModel::reloadAdblock,
                                 onRenewWan = viewModel::renewWan
                             )
@@ -304,8 +331,26 @@ fun MainScreen(
                             radios = state.wifiRadios,
                             scanResults = state.wifiScanResults,
                             isBusy = state.isLoading || state.isBusyAction,
-                            onSaveWifi = viewModel::saveWifi,
+                            onSaveWifi = { iface, ssid, password, enabled, hidden, channel ->
+                                if (!enabled) {
+                                    pendingConfirm = PendingConfirm(
+                                        title = "Disable Wi-Fi radio?",
+                                        body = "\"$ssid\" will stop broadcasting and disconnect wireless clients on this band.",
+                                        confirmLabel = "Disable",
+                                        onConfirm = { viewModel.saveWifi(iface, ssid, password, false, hidden, channel) }
+                                    )
+                                } else {
+                                    viewModel.saveWifi(iface, ssid, password, true, hidden, channel)
+                                }
+                            },
                             onScanWifi = viewModel::scanWifi
+                        )
+                        RouterTab.SPEED -> SpeedTestScreen(
+                            state = state.speedTestState,
+                            history = state.speedTestHistory,
+                            vpnActive = state.dashboard?.vpn?.up == true,
+                            onStart = viewModel::startSpeedTest,
+                            onStop = viewModel::stopSpeedTest
                         )
                         RouterTab.NETWORK -> NetworkTab(
                             dnsConfig = state.dnsConfig,
@@ -318,7 +363,19 @@ fun MainScreen(
                             onClientSearchChange = viewModel::updateClientSearch,
                             isBusy = state.isLoading || state.isBusyAction,
                             onSaveDns = viewModel::saveDns,
-                            onTogglePortForward = viewModel::togglePortForward,
+                            onTogglePortForward = { idx, enabled ->
+                                if (!enabled) {
+                                    val name = state.portForwards.firstOrNull { it.index == idx }?.name ?: "rule"
+                                    pendingConfirm = PendingConfirm(
+                                        title = "Disable port forward?",
+                                        body = "Firewall redirect \"$name\" will be disabled.",
+                                        confirmLabel = "Disable",
+                                        onConfirm = { viewModel.togglePortForward(idx, false) }
+                                    )
+                                } else {
+                                    viewModel.togglePortForward(idx, true)
+                                }
+                            },
                             onRunDiagnostic = viewModel::runDiagnostic,
                             onInspectClient = viewModel::inspectClient,
                             onCopyText = { label ->
@@ -335,7 +392,14 @@ fun MainScreen(
                             isBusy = state.isLoading || state.isBusyAction,
                             onRestartService = viewModel::restartService,
                             onSearchPackages = viewModel::searchPackages,
-                            onRebootClick = { showRebootDialog = true },
+                            onRebootClick = {
+                                pendingConfirm = PendingConfirm(
+                                    title = "Reboot OpenWrt Router?",
+                                    body = "Wi-Fi and internet will disconnect for ~45 seconds while the router restarts.",
+                                    confirmLabel = "Reboot",
+                                    onConfirm = viewModel::rebootRouter
+                                )
+                            },
                             onDisconnect = viewModel::disconnect,
                             onOpenAbout = { showAbout = true }
                         )
@@ -350,6 +414,7 @@ fun MainScreen(
 private fun hasTabContent(state: MainUiState): Boolean = when (state.selectedTab) {
     RouterTab.HOME -> state.dashboard != null
     RouterTab.WIFI -> state.wifiRadios.isNotEmpty()
+    RouterTab.SPEED -> true
     RouterTab.NETWORK -> state.dnsConfig != null
     RouterTab.SYSTEM -> state.dashboard != null || state.logs.isNotEmpty()
 }

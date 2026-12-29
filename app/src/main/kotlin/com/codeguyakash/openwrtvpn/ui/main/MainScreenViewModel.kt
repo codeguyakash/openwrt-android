@@ -14,18 +14,27 @@ import com.codeguyakash.openwrtvpn.data.RouterDashboard
 import com.codeguyakash.openwrtvpn.data.RouterInterface
 import com.codeguyakash.openwrtvpn.data.RouterProbeResult
 import com.codeguyakash.openwrtvpn.data.RouterResult
+import com.codeguyakash.openwrtvpn.data.SpeedTestPhase
+import com.codeguyakash.openwrtvpn.data.SpeedTestRecord
+import com.codeguyakash.openwrtvpn.data.SpeedTestRepository
+import com.codeguyakash.openwrtvpn.data.SpeedTestState
 import com.codeguyakash.openwrtvpn.data.WifiRadio
 import com.codeguyakash.openwrtvpn.data.WifiScanItem
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 enum class RouterTab(val label: String) {
     HOME("Home"),
     WIFI("Wi-Fi"),
+    SPEED("Speed"),
     NETWORK("Network"),
     SYSTEM("System")
 }
@@ -62,12 +71,16 @@ data class MainUiState(
     val packages: List<String> = emptyList(),
     val clientSearch: String = "",
     val logFilter: String = "All",
+    val speedTestState: SpeedTestState = SpeedTestState(),
+    val speedTestHistory: List<SpeedTestRecord> = emptyList(),
     val errorMessage: String? = null,
     val snackbarMessage: String? = null
 )
 
 class MainScreenViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = OpenWrtRepository(application)
+    private val speedTestRepository = SpeedTestRepository()
+    private var speedTestJob: Job? = null
 
     private val _uiState = MutableStateFlow(MainUiState())
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
@@ -174,6 +187,7 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
                 RouterTab.WIFI -> handleResult(repository.fetchWifi()) { radios ->
                     _uiState.update { it.copy(isLoading = false, wifiRadios = radios) }
                 }
+                RouterTab.SPEED -> _uiState.update { it.copy(isLoading = false) }
                 RouterTab.NETWORK -> {
                     val dnsRes = repository.fetchDns()
                     val clientsRes = repository.fetchClients()
@@ -375,6 +389,36 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
 
     fun dismissClientInspect() {
         _uiState.update { it.copy(selectedClient = null, clientConnections = emptyList(), isLoadingClientConns = false) }
+    }
+
+    fun startSpeedTest() {
+        speedTestJob?.cancel()
+        speedTestJob = viewModelScope.launch {
+            speedTestRepository.runSpeedTest().collect { testState ->
+                _uiState.update { it.copy(speedTestState = testState) }
+                if (testState.phase == SpeedTestPhase.DONE) {
+                    val time = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+                    val record = SpeedTestRecord(
+                        timestamp = time,
+                        pingMs = testState.pingMs,
+                        jitterMs = testState.jitterMs,
+                        downloadMbps = testState.downloadMbps,
+                        uploadMbps = testState.uploadMbps,
+                        publicIp = testState.publicIp,
+                        vpnActive = _uiState.value.dashboard?.vpn?.up == true
+                    )
+                    _uiState.update {
+                        it.copy(speedTestHistory = (listOf(record) + it.speedTestHistory).take(5))
+                    }
+                }
+            }
+        }
+    }
+
+    fun stopSpeedTest() {
+        speedTestJob?.cancel()
+        speedTestJob = null
+        _uiState.update { it.copy(speedTestState = SpeedTestState()) }
     }
 
     fun rebootRouter() {

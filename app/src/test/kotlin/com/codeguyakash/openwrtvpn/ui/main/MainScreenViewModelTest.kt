@@ -41,7 +41,7 @@ class MainScreenViewModelTest {
     @Test
     fun routerTabs_haveExpectedOrderAndLabels() {
         val labels = RouterTab.entries.map { it.label }
-        assertEquals(listOf("Home", "Wi-Fi", "Network", "System"), labels)
+        assertEquals(listOf("Home", "Wi-Fi", "Speed", "Network", "System"), labels)
     }
 
     @Test
