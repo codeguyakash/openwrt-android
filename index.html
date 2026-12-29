@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OpenWrt Router Controller — Android App</title>
+  <meta name="description" content="Open-source Material 3 Android app to manage OpenWrt routers over local LAN: WireGuard VPN + Kill Switch, Per-Device Controls, Adblock, Wi-Fi, Speed Test, DNS, and System Diagnostics." />
+  <link rel="icon" type="image/png" href="app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" />
+  <style>
+    :root {
+      --bg: #0b1016;
+      --surface: #131b24;
+      --surface-alt: #1a2430;
+      --border: #253344;
+      --text: #eaf1f8;
+      --muted: #9eb0c4;
+      --accent: #00b5e2;
+      --accent-dark: #008bb0;
+      --pink: #ea4aaa;
+      --green: #22c55e;
+      --radius: 16px;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .container { max-width: 1100px; margin: 0 auto; padding: 0 20px; }
+
+    /* Nav */
+    header {
+      position: sticky; top: 0; z-index: 20;
+      background: rgba(11, 16, 22, 0.9);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 14px 0; gap: 16px; flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 1.05rem; color: var(--text); }
+    .brand img { width: 32px; height: 32px; border-radius: 8px; }
+    .nav-links { display: flex; gap: 18px; flex-wrap: wrap; font-size: 0.92rem; }
+    .nav-links a { color: var(--muted); }
+    .nav-links a:hover { color: var(--text); text-decoration: none; }
+
+    /* Hero */
+    .hero { text-align: center; padding: 64px 0 48px; }
+    .hero-logo { max-width: 260px; width: 100%; height: auto; margin-bottom: 24px; }
+    .badge-row { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; margin-bottom: 18px; }
+    .pill {
+      display: inline-block; padding: 4px 12px; border-radius: 999px;
+      font-size: 0.8rem; font-weight: 600;
+      background: var(--surface-alt); border: 1px solid var(--border); color: var(--muted);
+    }
+    .hero h1 { font-size: clamp(1.9rem, 4vw, 2.8rem); line-height: 1.2; margin-bottom: 16px; }
+    .hero p { max-width: 680px; margin: 0 auto 28px; color: var(--muted); font-size: 1.05rem; }
+    .cta-row { display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 12px 22px; border-radius: 12px; font-weight: 600; font-size: 0.95rem;
+      border: 1px solid transparent; cursor: pointer; transition: opacity .15s;
+    }
+    .btn:hover { opacity: 0.9; text-decoration: none; }
+    .btn-primary { background: var(--accent); color: #04131c; }
+    .btn-outline { background: var(--surface); border-color: var(--border); color: var(--text); }
+    .btn-sponsor { background: rgba(234, 74, 170, 0.14); border-color: rgba(234, 74, 170, 0.45); color: #ff85cc; }
+    .btn-whatsapp { background: rgba(34, 197, 94, 0.14); border-color: rgba(34, 197, 94, 0.45); color: #6ee7a0; }
+
+    /* Sections */
+    section { padding: 48px 0; border-top: 1px solid var(--border); }
+    section h2 { font-size: 1.65rem; margin-bottom: 10px; }
+    .section-sub { color: var(--muted); margin-bottom: 28px; }
+
+    /* Grid */
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 20px;
+    }
+    .card h3 { font-size: 1.05rem; margin-bottom: 8px; color: var(--text); }
+    .card p { color: var(--muted); font-size: 0.92rem; }
+
+    /* Screenshots */
+    .screens {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 16px;
+    }
+    .screen-item {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 14px; padding: 10px; text-align: center;
+    }
+    .screen-item img { width: 100%; height: auto; border-radius: 10px; display: block; margin-bottom: 8px; }
+    .screen-item span { font-size: 0.85rem; color: var(--muted); }
+
+    /* Releases & Changelog */
+    .release-card { margin-bottom: 16px; }
+    .release-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 10px; }
+    .release-head .tag { font-size: 1.15rem; font-weight: 700; color: var(--accent); }
+    .release-assets { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+    .changelog-list { padding-left: 20px; color: var(--muted); font-size: 0.93rem; }
+    .changelog-list li { margin-bottom: 4px; }
+
+    /* Code */
+    pre {
+      background: #080c10; border: 1px solid var(--border); border-radius: 12px;
+      padding: 14px; overflow-x: auto; font-size: 0.85rem; color: #c9d8e8; margin-top: 12px;
+    }
+
+    footer {
+      border-top: 1px solid var(--border); padding: 32px 0; text-align: center;
+      color: var(--muted); font-size: 0.88rem;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container nav">
+      <a class="brand" href="#">
+        <img src="app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" alt="OpenWrt App Icon" />
+        <span>OpenWrt Android</span>
+      </a>
+      <nav class="nav-links">
+        <a href="#features">Features</a>
+        <a href="#screenshots">Screenshots</a>
+        <a href="#releases">Downloads</a>
+        <a href="#changelog">Changelog</a>
+        <a href="#community">Community</a>
+        <a href="#privacy">Privacy</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero" style="border-top: none;">
+      <img class="hero-logo" src="assets/openwrt-logo.png" alt="OpenWrt Logo" />
+      <div class="badge-row">
+        <span class="pill">Open Source • MIT License</span>
+        <span class="pill">Material 3 • Jetpack Compose</span>
+        <span class="pill">100% Local LAN • No Tracking</span>
+      </div>
+      <h1>OpenWrt Router Controller for Android</h1>
+      <p>
+        Manage your OpenWrt 25.12 router straight from your phone — 1-tap WireGuard VPN + Kill Switch,
+        per-device traffic &amp; Adblock controls, Wi-Fi management, Speed Test, DNS, and live router diagnostics.
+      </p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="https://github.com/codeguyakash/openwrt-android/releases/latest">Download Latest APK</a>
+        <a class="btn btn-outline" href="https://github.com/codeguyakash/openwrt-android">GitHub Repo</a>
+        <a class="btn btn-whatsapp" href="https://chat.whatsapp.com/CGeLb9Izl1SDftsqEVZZkF?mode=gi_t" target="_blank" rel="noopener">WhatsApp Community</a>
+        <a class="btn btn-sponsor" href="https://github.com/sponsors/codeguyakash" target="_blank" rel="noopener">Sponsor on GitHub</a>
+      </div>
+    </section>
+
+    <section id="features">
+      <h2>Key Features</h2>
+      <p class="section-sub">Everything you need to monitor and control your OpenWrt router without SSH.</p>
+      <div class="grid">
+        <div class="card">
+          <h3>WireGuard VPN &amp; Kill Switch</h3>
+          <p>Toggle VPN ON/OFF with automatic Policy-Based Routing (<code>pbr</code>), DNS lock, and <code>firewall4</code> Kill Switch.</p>
+        </div>
+        <div class="card">
+          <h3>Per-Device Control</h3>
+          <p>Block or allow internet per device, bypass VPN for specific devices, bypass Adblock, and inspect live connections.</p>
+        </div>
+        <div class="card">
+          <h3>Native OpenWrt Adblock</h3>
+          <p>View status, active blocklist feeds, toggle Adblock ON/OFF with confirmation modals, and reload lists.</p>
+        </div>
+        <div class="card">
+          <h3>Wi-Fi &amp; Channel Scan</h3>
+          <p>Edit 2.4 GHz &amp; 5 GHz SSIDs, prefilled passwords with Show/Hide, channels, hidden SSID, and nearby Wi-Fi scan.</p>
+        </div>
+        <div class="card">
+          <h3>Built-in Speed Test</h3>
+          <p>Measure live Ping, Jitter, Download &amp; Upload Mbps and compare VPN vs Direct WAN speeds in one tap.</p>
+        </div>
+        <div class="card">
+          <h3>Auto IP, DNS &amp; Diagnostics</h3>
+          <p>Auto-detect connected router gateway IP, configure <code>dnsmasq</code> DNS, view <code>ip route</code>, and run Ping/NSLookup/Traceroute.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="screenshots">
+      <h2>Screenshots</h2>
+      <p class="section-sub">Clean Material 3 interface across Home, Wi-Fi, Speed Test, Network, System, and About.</p>
+      <div class="screens">
+        <div class="screen-item"><img src="assets/screenshot-home.png" alt="Home &amp; VPN" /><span>Home &amp; VPN</span></div>
+        <div class="screen-item"><img src="assets/screenshot-wifi.png" alt="Wi-Fi &amp; Scan" /><span>Wi-Fi &amp; Scan</span></div>
+        <div class="screen-item"><img src="assets/screenshot-speed.png" alt="Speed Test" /><span>Speed Test</span></div>
+        <div class="screen-item"><img src="assets/screenshot-network.png" alt="Network &amp; Devices" /><span>Network &amp; Devices</span></div>
+        <div class="screen-item"><img src="assets/screenshot-system.png" alt="System &amp; Logs" /><span>System &amp; Logs</span></div>
+        <div class="screen-item"><img src="assets/screenshot-about.png" alt="About &amp; Privacy" /><span>About &amp; Privacy</span></div>
+      </div>
+    </section>
+
+    <section id="releases">
+      <h2>All Versions &amp; Downloads</h2>
+      <p class="section-sub">Download signed Android APKs and the companion OpenWrt CGI script (<code>router-api.cgi</code>) from GitHub Releases.</p>
+      <div id="release-list">
+        <div class="card release-card">
+          <div class="release-head">
+            <span class="tag">v2.3.0 (Latest)</span>
+            <a href="https://github.com/codeguyakash/openwrt-android/releases/tag/v2.3.0">View on GitHub →</a>
+          </div>
+          <p>About screen, Privacy Policy, ktlint formatting, unit tests, CI checks, plus Speed Test, per-device controls, and auto gateway IP on <code>main</code>.</p>
+          <div class="release-assets">
+            <a class="btn btn-primary" href="https://github.com/codeguyakash/openwrt-android/releases/download/v2.3.0/app-release-v2.3.0.apk">Signed Release APK</a>
+            <a class="btn btn-outline" href="https://github.com/codeguyakash/openwrt-android/releases/download/v2.3.0/app-debug-v2.3.0.apk">Debug APK</a>
+            <a class="btn btn-outline" href="https://github.com/codeguyakash/openwrt-android/releases/download/v2.3.0/router-api.cgi">router-api.cgi</a>
+          </div>
+        </div>
+        <div class="card release-card">
+          <div class="release-head">
+            <span class="tag">v2.2.0</span>
+            <a href="https://github.com/codeguyakash/openwrt-android/releases/tag/v2.2.0">View on GitHub →</a>
+          </div>
+          <p>UI revamp, LuCI parity features (Diagnostics, Routing, Processes, Crontab, Software, Channel Scan), dark OpenWrt icon, and automated releases.</p>
+          <div class="release-assets">
+            <a class="btn btn-outline" href="https://github.com/codeguyakash/openwrt-android/releases/download/v2.2.0/app-release-v2.2.0.apk">Signed Release APK</a>
+            <a class="btn btn-outline" href="https://github.com/codeguyakash/openwrt-android/releases/download/v2.2.0/app-debug-v2.2.0.apk">Debug APK</a>
+          </div>
+        </div>
+      </div>
+      <p style="margin-top: 12px;">
+        <a href="https://github.com/codeguyakash/openwrt-android/releases">Browse all releases &amp; tags on GitHub →</a>
+      </p>
+
+      <div class="card" style="margin-top: 24px;">
+        <h3>Quick Router Setup</h3>
+        <p>Install <code>router/router-api.cgi</code> on your OpenWrt router once:</p>
+        <pre>scp -O router/router-api.cgi root@192.168.10.1:/www/cgi-bin/router-api
+ssh root@192.168.10.1 "chmod +x /www/cgi-bin/router-api"</pre>
+      </div>
+    </section>
+
+    <section id="changelog">
+      <h2>Changelog</h2>
+      <p class="section-sub">Full history is maintained in <a href="https://github.com/codeguyakash/openwrt-android/blob/main/CHANGELOG.md">CHANGELOG.md</a>.</p>
+      <div class="grid">
+        <div class="card">
+          <h3>v2.3.0 &amp; Upcoming</h3>
+          <ul class="changelog-list">
+            <li>Speed Test tab (Ping, Jitter, Download, Upload + history)</li>
+            <li>Per-device Internet Block, VPN Bypass &amp; Adblock Bypass</li>
+            <li>Automatic connected router gateway IP detection</li>
+            <li>Confirmation modals for all turn-off/disable actions</li>
+            <li>About screen, Privacy Policy, ktlint &amp; CI test suite</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>v2.2.0 — v2.0</h3>
+          <ul class="changelog-list">
+            <li>Material 3 UI revamp with vector icons &amp; dark OpenWrt icon</li>
+            <li>Channel Analysis scan, Ping/NSLookup/Traceroute diagnostics</li>
+            <li>PBR policies, port-forward toggles, processes, crontab, packages</li>
+            <li>Adblock toggle &amp; list reload, dual-band Wi-Fi editor</li>
+            <li>Initial WireGuard + Kill Switch + ubus session auth (v1.0)</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="community">
+      <h2>Community, Support &amp; Contact</h2>
+      <p class="section-sub">Join the community, ask setup questions, report bugs, or sponsor development.</p>
+      <div class="grid">
+        <div class="card">
+          <h3>WhatsApp Community</h3>
+          <p>Chat directly with other OpenWrt &amp; Android users, share configs, and get quick help.</p>
+          <p style="margin-top: 12px;">
+            <a class="btn btn-whatsapp" href="https://chat.whatsapp.com/CGeLb9Izl1SDftsqEVZZkF?mode=gi_t" target="_blank" rel="noopener">Join WhatsApp Group</a>
+          </p>
+        </div>
+        <div class="card">
+          <h3>GitHub Discussions</h3>
+          <p>Ask Q&amp;A, propose ideas, and share your router setup in GitHub Discussions.</p>
+          <p style="margin-top: 12px;">
+            <a class="btn btn-outline" href="https://github.com/codeguyakash/openwrt-android/discussions" target="_blank" rel="noopener">Open Discussions</a>
+          </p>
+        </div>
+        <div class="card">
+          <h3>Issues &amp; Bug Reports</h3>
+          <p>Found a bug or want a new OpenWrt feature? Open a structured issue on GitHub.</p>
+          <p style="margin-top: 12px;">
+            <a class="btn btn-outline" href="https://github.com/codeguyakash/openwrt-android/issues/new/choose" target="_blank" rel="noopener">Report Bug / Request Feature</a>
+          </p>
+        </div>
+        <div class="card">
+          <h3>Sponsor &amp; Contribute</h3>
+          <p>Maintained by <a href="https://github.com/codeguyakash">@codeguyakash</a>. PRs and sponsorships are welcome!</p>
+          <p style="margin-top: 12px;">
+            <a class="btn btn-sponsor" href="https://github.com/sponsors/codeguyakash" target="_blank" rel="noopener">Sponsor on GitHub</a>
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <section id="privacy">
+      <h2>Privacy Policy &amp; Security</h2>
+      <div class="card">
+        <p style="color: var(--muted);">
+          <strong>100% Local LAN • Zero Analytics • Zero Tracking.</strong>
+          OpenWrt Router Controller communicates only with your local OpenWrt router (<code>/ubus</code> and <code>/cgi-bin/router-api</code>)
+          and optional HTTPS endpoints when you explicitly run a Speed Test (<code>speed.cloudflare.com</code>, <code>api.ipify.org</code>).
+          Saved credentials stay locally on your device. Read the full
+          <a href="https://github.com/codeguyakash/openwrt-android/blob/main/PRIVACY.md">PRIVACY.md</a> and
+          <a href="https://github.com/codeguyakash/openwrt-android/blob/main/SECURITY.md">SECURITY.md</a>.
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container">
+      <p>
+        Built for <a href="https://github.com/openwrt/openwrt">OpenWrt</a> •
+        Licensed under <a href="https://github.com/codeguyakash/openwrt-android/blob/main/LICENSE">MIT License</a> •
+        <a href="https://github.com/codeguyakash/openwrt-android/blob/main/CONTRIBUTING.md">Contributing</a>
+      </p>
+      <p style="margin-top: 6px;">OpenWrt® is a registered trademark of the OpenWrt project. Unofficial community companion app.</p>
+    </div>
+  </footer>
+
+  <script>
+    fetch("https://api.github.com/repos/codeguyakash/openwrt-android/releases?per_page=10")
+      .then(r => r.ok ? r.json() : null)
+      .then(releases => {
+        if (!Array.isArray(releases) || releases.length === 0) return;
+        const container = document.getElementById("release-list");
+        container.innerHTML = releases.map((rel, idx) => {
+          const assets = (rel.assets || []).map(a =>
+            `<a class="btn ${idx === 0 && a.name.includes("release") ? "btn-primary" : "btn-outline"}" href="${a.browser_download_url}">${a.name}</a>`
+          ).join("");
+          const summary = (rel.body || "").replace(/[#*`]/g, "").split("\n").filter(Boolean).slice(0, 3).join(" • ");
+          return `
+            <div class="card release-card">
+              <div class="release-head">
+                <span class="tag">${rel.tag_name}${idx === 0 ? " (Latest)" : ""}</span>
+                <a href="${rel.html_url}" target="_blank" rel="noopener">View on GitHub →</a>
+              </div>
+              <p>${summary || "GitHub Release"}</p>
+              <div class="release-assets">${assets}</div>
+            </div>`;
+        }).join("");
+      })
+      .catch(() => {});
+  </script>
+</body>
+</html>
